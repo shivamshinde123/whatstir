@@ -39,16 +39,65 @@ Whatstir is **reliable at what it says, and now much better at finding what it s
 
 Some questions count in two rows (a follow-up can also be a web question). List and date labels were drafted by `openai/gpt-6-luna` and corrected by hand; from now on the judge is Claude Sonnet 5.5 (decision 101).
 
-## How to read the metrics
+## Metrics
 
-- **Retrieved:** of the right companies, the share that reached the answer model's candidate list. The model can't cite anything else, so this is a ceiling.
-- **On the grid:** of the right companies, the share the answer actually cited. This is what the user sees: end-to-end recall.
-- **Precision:** of the cited companies, the share that are right. Only measured where the labels are complete, so not for synthetic questions.
-- **Abstention:** for unanswerable questions, the share where the answer cited nothing.
-- **Web routing:** the share of questions where the answer correctly asked for a web search, or correctly didn't.
-- **Uncited mentions:** answers that name a candidate company without citing it, so it never reaches the grid.
+The eval scores each question separately (`runEval` in `lib/eval.ts`), then averages each metric over the questions it applies to (`summarize`). A metric is left out for a question it doesn't apply to, so each metric has its own **n**. The keys below are the field names in the run files.
 
-## Results
+Notation, for one question:
+
+- **R**: the labelled right companies (`relevantIds`).
+- **Ret**: the companies retrieval returned, in rank order: the top K by similarity, where K = `TOP_K` (40 before, 60 after).
+- **O**: the companies offered to the answer model: Ret, plus "earlier" grid companies for follow-ups.
+- **C**: the companies the answer cited, after `filterIds` drops any id that wasn't offered.
+
+### Retrieval metrics
+
+These are scored on every question with labelled right companies, except follow-ups, whose company comes from the session rather than the search (n = 81: 60 synthetic, 14 list, 3 date, 4 lookups).
+
+| Metric (key) | What it measures | Formula | Before | After |
+|---|---|---|---|---|
+| **Recall@K** (`recall`) | Did the right companies reach the answer model at all? The model can't cite anything else, so this is the ceiling for everything after it. | \|R ∩ Ret\| / \|R\| | 0.924 (K = 40) | **0.969** (K = 60) |
+| **Hit@10** (`hit10`) | Was at least one right company in the top 10? | 1 if R ∩ top 10 of Ret is non-empty, else 0 | 0.901 | 0.914 |
+| **MRR**, mean reciprocal rank (`rr`, one question's reciprocal rank) | How high the *first* right company ranks: 1 at rank 1, 0.5 at rank 2, 0.25 at rank 4. Matters if fewer candidates are sent, or results are shown in rank order. | 1 / (rank of the first company of R in Ret), or 0 if none was retrieved; MRR is the mean | 0.705 | 0.724 |
+| **Skipped per question** (`skippedPerQuestion`) | Companies in scope the search couldn't consider because they have no embedding yet. A count, not a share. | Number of in-scope companies with `embedding is null` | 0 | 0 |
+
+### Answer metrics
+
+| Metric (key) | What it measures | Formula | Scored on | Before | After |
+|---|---|---|---|---|---|
+| **Citation recall** (`citationRecall`) | Of the right companies the model was *shown*, the share it cited. This isolates the answer model from retrieval. | \|C ∩ R ∩ O\| / \|R ∩ O\|; undefined when no right company was offered | Questions with labelled right companies and at least one of them offered (before n = 85, after n = 86) | 0.961 | 0.966 |
+| **Citation precision** (`citationPrecision`) | Of the companies cited, the share that are right. | \|C ∩ R\| / \|C\|; undefined when nothing was cited | Hand-labelled questions only (lists, dates, lookups, follow-ups; n = 26), because synthetic questions label only one right company and other good citations would count as wrong | 0.925 | **0.881** |
+| **Uncited mentions** (`answersWithUncitedMentions`) | Answers that *name* an offered company in the text without citing it, so it never reaches the grid. | Share of answers whose text contains an offered company's name (whole word, case-insensitive, names of 3+ characters) that isn't in C | Every answered question (n = 116) | 0.009 (1 answer) | 0.009 (1 answer) |
+| **Abstention** (`abstainedCorrectly`) | When no company fits, does the answer cite nothing? | 1 if (\|C\| = 0) matches `expectEmpty`, else 0 | Questions with `expectEmpty` (n = 18, all unanswerable) | 0.833 (15 / 18) | **0.944** (17 / 18) |
+| **Web routing** (`webCorrect`) | Does the answer ask for a web search exactly when the question needs outside facts? | 1 if (`webQuery` is set) matches `expectWeb`, else 0 | Questions with `expectWeb` (n = 31: 11 should search, 20 shouldn't) | 0.968 (30 / 31) | **1.000** (31 / 31) |
+| **Errors** (`errors`) | Questions where retrieval or the answer threw. The run records them and continues. | Errored questions / all questions | Every question (n = 116) | 0 | 0 |
+
+### Derived metrics (computed from the run files, not in the summary)
+
+| Metric | What it measures | Formula | Before | After |
+|---|---|---|---|---|
+| **On the grid**, end-to-end recall | Of the right companies, the share the user actually sees as cards. This is the headline number; it's roughly recall@K × citation recall. | \|C ∩ R\| / \|R\| | see the table below | see the table below |
+| **Companies cited per answer** | How many cards an answer adds to the grid. More isn't better: it's the price of the "cite every match" rule. | \|C\| | 2.7 (synthetic) | 4.6 (synthetic) |
+
+### Each metric by question type
+
+| Question type | n | Recall@K | Hit@10 | MRR | Citation recall | On the grid | Precision | Cited per answer |
+|---|---|---|---|---|---|---|---|---|
+| Synthetic, before | 60 | 0.98 | 0.92 | 0.73 | 1.00 | 0.98 | – | 2.7 |
+| Synthetic, after | 60 | 0.98 | 0.92 | 0.73 | 1.00 | 0.98 | – | 4.6 |
+| List, before | 14 | 0.81 | 0.86 | 0.63 | 0.77 | 0.63 | 0.87 | 8.5 |
+| List, after | 14 | **0.91** | 0.86 | 0.63 | 0.79 | **0.73** | 0.80 | 13.5 |
+| Date, before | 3 | 0.17 | 0.67 | 0.22 | 0.96 | 0.17 | 0.96 | 5.3 |
+| Date, after | 3 | **0.92** | 1.00 | 0.73 | 1.00 | **0.92** | 0.84 | 21.0 |
+| Lookup, before and after | 4 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.0 |
+| Follow-up, before and after | 6 | – | – | – | 1.00 | 1.00 | 1.00 | 1.0 |
+
+Notes:
+- Synthetic and lookup scores are the same before and after: nearly all their right companies already ranked inside the top 40, and they have no year ranges. One synthetic question misses its company in both runs; it's one of hundreds of B2B companies that fit its vague wording. What changed for synthetic questions is how many companies an answer cites.
+- Date citation recall before has n = 2: in the accounting question, no right company was retrieved, so there was nothing to cite.
+- In "after", one list question has no precision: "Spring 2026 … small businesses" cited nothing.
+
+## Headline results
 
 | Question type | Before | After |
 |---|---|---|
