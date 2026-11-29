@@ -1,7 +1,7 @@
 import type { Sql } from "postgres";
-import { companyText, isFake, MODELS, structured } from "./ai";
+import { companyText, isFake, structured } from "./ai";
 import { answer, filterIds, type Action, type HistoryTurn } from "./answer";
-import { loadCompanies, retrieve, TOP_K, type Scope } from "./retrieval";
+import { loadCompanies, retrieve, searchScope, TOP_K, type Scope } from "./retrieval";
 import { SECTOR_NAMES } from "./sector";
 
 /**
@@ -180,7 +180,7 @@ async function writeQuestion(r: CardRow): Promise<GoldItem> {
     ? companyText(r)
     : (
         await structured<{ question: string }>(
-          MODELS.write,
+          judgeModel(),
           QUESTION_INSTRUCTIONS,
           [
             `Sector: ${SECTOR_NAMES[r.sector_id] ?? r.sector_id}`,
@@ -196,6 +196,82 @@ async function writeQuestion(r: CardRow): Promise<GoldItem> {
         )
       ).question.trim();
   return { question, scope: { sectorId: r.sector_id }, relevantIds: [r.id], source: "synthetic" };
+}
+
+// ---- labelling (judge) ----
+
+/**
+ * The eval's judge: writes synthetic questions and drafts list-question labels (#90). It's from a
+ * different vendor than the answer model being graded (gpt-6.1-sol), so labels don't lean toward
+ * that model's reading; gpt-6-luna proved unreliable here (missiles as "robots", missed teacher tools).
+ * EVAL_JUDGE_MODEL overrides it with any OpenRouter model id.
+ */
+export const JUDGE_MODEL = "anthropic/claude-sonnet-5.5";
+export const judgeModel = () => process.env.EVAL_JUDGE_MODEL?.trim() || JUDGE_MODEL;
+
+export interface LabelRequest {
+  question: string;
+  scope: Scope;
+  /** What a matching company must satisfy, e.g. "Its customers are hospitals or health systems." */
+  criterion: string;
+}
+
+export interface LabelMatch {
+  id: number;
+  name: string;
+  oneLiner: string | null;
+  customer: string | null;
+}
+
+type ScopeRow = LabelMatch & { description: string | null; problem: string | null; solution: string | null };
+
+const LABEL_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["match"],
+  properties: { match: { type: "boolean" } },
+};
+
+/**
+ * Asks the judge, for every searchable company in the question's scope (the same scope and year
+ * range retrieval uses), whether it meets the criterion. Returns the matches, to be reviewed by hand
+ * before they become `relevantIds`: the judge drafts labels, it doesn't decide them.
+ */
+export async function labelScope(sql: Sql, req: LabelRequest, concurrency = 8): Promise<{ total: number; matches: LabelMatch[] }> {
+  const { where } = searchScope(sql, req.scope, req.question);
+  const rows = await sql<ScopeRow[]>`select c.id, c.name, c.one_liner as "oneLiner", left(c.long_description, 1500) as description,
+      p.customer, p.problem, p.solution
+    from companies c left join problem_cards p on p.company_id = c.id
+    where ${where} and c.embedding is not null order by c.id`;
+  const matches: LabelMatch[] = [];
+  for (let i = 0; i < rows.length; i += concurrency) {
+    const verdicts = await Promise.all(rows.slice(i, i + concurrency).map((r) => judge(r, req.criterion)));
+    rows.slice(i, i + concurrency).forEach((r, j) => {
+      if (verdicts[j]) matches.push({ id: r.id, name: r.name, oneLiner: r.oneLiner, customer: r.customer });
+    });
+  }
+  return { total: rows.length, matches };
+}
+
+async function judge(r: ScopeRow, criterion: string): Promise<boolean> {
+  const facts = [
+    `Company: ${r.name}`,
+    `One-liner: ${r.oneLiner ?? ""}`,
+    `Customer: ${r.customer ?? ""}`,
+    `Problem: ${r.problem ?? ""}`,
+    `Solution: ${r.solution ?? ""}`,
+    `Description: ${r.description ?? ""}`,
+  ].join("\n");
+  // Fake: a match when the company's facts contain the criterion text, so tests can script labels.
+  if (isFake()) return facts.toLowerCase().includes(criterion.toLowerCase());
+  const res = await structured<{ match: boolean }>(
+    judgeModel(),
+    `You label data for a search evaluation. Decide strictly from the description whether the company meets the criterion. If the description doesn't support it, answer false.\nCriterion: ${criterion}`,
+    facts,
+    "label",
+    LABEL_SCHEMA,
+  );
+  return res.match === true;
 }
 
 // ---- running ----

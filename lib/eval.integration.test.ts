@@ -3,7 +3,7 @@ import type { Sql } from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDb, insertCompany } from "@/test/db";
 import { companyText, fakeEmbedding } from "./ai";
-import { generateSyntheticGold, runEval, summarize, type GoldItem } from "./eval";
+import { generateSyntheticGold, labelScope, runEval, summarize, type GoldItem } from "./eval";
 
 let sql: Sql;
 let drop: () => Promise<void>;
@@ -88,5 +88,20 @@ describe("runEval", () => {
     const [r] = await runEval(sql, [{ question: "x [ids:1,2]", scope: { sectorId: "healthcare" }, relevantIds: [1], source: "synthetic" }]);
     expect(r.citationRecall).toBe(1);
     expect(r.citationPrecision).toBeUndefined();
+  });
+});
+
+describe("labelScope (#90)", () => {
+  it("asks the judge about every searchable company in scope and returns its matches", async () => {
+    // Fake judge: a match when the company's facts contain the criterion text.
+    const r = await labelScope(sql, { question: "Which clinics tools?", scope: { sectorId: "healthcare" }, criterion: "problem 2" });
+    expect(r.total).toBe(4); // 1–4; company 5 has no embedding, company 6 is fintech
+    expect(r.matches).toEqual([{ id: 2, name: "Company 2", oneLiner: "Thing 2", customer: "clinics" }]);
+  });
+
+  it("uses retrieval's scope, including the question's year range", async () => {
+    // None of these companies has a batch, so a year range leaves nothing to label.
+    const r = await labelScope(sql, { question: "Which companies since 2022?", scope: { sectorId: "healthcare" }, criterion: "clinics" });
+    expect(r.total).toBe(0);
   });
 });
