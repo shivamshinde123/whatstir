@@ -108,6 +108,12 @@ describe("session context in the prompt (decision 76)", () => {
     expect(buildAnswerInput({ ...REQ, earlier: [] }).at(-1)!.content).not.toContain("discussed earlier");
   });
 
+  it("states the batch years applied to the search, and nothing when none were (#88)", () => {
+    const content = buildAnswerInput({ ...REQ, years: { from: 2022 } }).at(-1)!.content;
+    expect(content).toContain("Batch years: 2022 onward (from the question; only companies from these YC batches were searched)");
+    expect(buildAnswerInput({ ...REQ, years: null }).at(-1)!.content).not.toContain("Batch years");
+  });
+
   it("tells the model how to use earlier companies and when to ask for a web search", () => {
     const rules = instructionsFor("ask");
     expect(rules).toMatch(/"Companies discussed earlier in this session" stay available/);

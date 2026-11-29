@@ -1,4 +1,5 @@
 import { isFake, MODELS, structured, type ChatTurn } from "./ai";
+import { describeYears, type YearRange } from "./retrieval";
 
 export type Action = "ask" | "explore" | "challenge";
 
@@ -30,6 +31,8 @@ export interface AnswerRequest {
   earlier?: Candidate[];
   /** Companies in scope that couldn't be searched (no embedding yet). */
   skipped: number;
+  /** Batch years the question asked for; only companies from them were searched (issue #88). */
+  years?: YearRange | null;
   history: HistoryTurn[];
 }
 
@@ -91,11 +94,12 @@ export function buildAnswerInput(req: AnswerRequest): ChatTurn[] {
   const skipped = req.skipped
     ? `\n(${req.skipped} more companies in scope couldn't be searched yet and are not listed.)`
     : "";
+  const years = req.years ? `\nBatch years: ${describeYears(req.years)} (from the question; only companies from these YC batches were searched)` : "";
   return [
     ...req.history.slice(-HISTORY_TURNS).map((t) => ({ role: t.role, content: t.content })),
     {
       role: "user" as const,
-      content: `Sector: ${req.sectorName}\nScope: ${req.scopeLabel}\n${earlier}Companies matching this question (id in brackets):\n${companies}${skipped}\n\nQuestion: ${req.question}`,
+      content: `Sector: ${req.sectorName}\nScope: ${req.scopeLabel}${years}\n${earlier}Companies matching this question (id in brackets):\n${companies}${skipped}\n\nQuestion: ${req.question}`,
     },
   ];
 }

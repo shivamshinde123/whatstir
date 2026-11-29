@@ -20,6 +20,85 @@ export interface Retrieved {
   candidates: Candidate[];
   /** Companies in scope that have no embedding yet, so the search couldn't consider them. */
   skipped: number;
+  /** The batch years the question asked for, applied before the search (issue #88). */
+  years?: YearRange | null;
+}
+
+/** Inclusive YC batch years; a missing end is open. */
+export interface YearRange {
+  from?: number;
+  to?: number;
+}
+
+/** The first YC batch. Earlier years in a question aren't batch years. */
+const FIRST_BATCH_YEAR = 2005;
+const WORD_NUMBERS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+// "20" + two digits, so prices and counts ("1500 customers") never read as years.
+const Y = "(20\\d\\d)";
+/** Not the start of "2019–2021": the range pattern reads those. */
+const NOT_RANGE = "(?!\\s*(?:-|–|—|to|and|through)\\s*20\\d\\d)";
+
+/**
+ * The batch years a question explicitly asks for: "since 2022", "after 2021", "before 2015",
+ * "between 2019 and 2021", "2019–2021", "founded in 2023", "2023 companies", "last 3 years",
+ * "this year". Vague words ("recent", "new") give null: they often mean news, not batches.
+ * A bare "in 2023" doesn't count either ("raised money in 2023" isn't about the batch).
+ */
+export function parseYearRange(question: string, now = new Date()): YearRange | null {
+  const q = question.toLowerCase();
+  const current = now.getUTCFullYear();
+  const valid = (y: number) => y >= FIRST_BATCH_YEAR && y <= current + 1;
+  const froms: number[] = [];
+  const tos: number[] = [];
+  const add = (from?: number, to?: number) => {
+    if (from !== undefined) froms.push(from);
+    if (to !== undefined) tos.push(to);
+  };
+  const each = (re: string, fn: (m: RegExpMatchArray) => void) => {
+    for (const m of q.matchAll(new RegExp(re, "g"))) fn(m);
+  };
+
+  each(`\\b(?:between\\s+)?${Y}\\s*(?:-|–|—|to|and|through)\\s*${Y}\\b`, (m) => {
+    const [a, b] = [Number(m[1]), Number(m[2])].sort((x, y) => x - y);
+    if (valid(a) && valid(b)) add(a, b);
+  });
+  each(`\\b(since|from|starting(?: in)?|after)\\s+${Y}\\b${NOT_RANGE}`, (m) => {
+    const y = Number(m[2]);
+    if (valid(y)) add(m[1] === "after" ? y + 1 : y);
+  });
+  each(`\\b(before|until|through|up to)\\s+${Y}\\b`, (m) => {
+    const y = Number(m[2]);
+    if (valid(y)) add(undefined, m[1] === "before" ? y - 1 : y);
+  });
+  each(`\\b(?:founded|launched|started|joined|batch(?:es)?)\\s+(?:in\\s+)?${Y}\\b${NOT_RANGE}`, (m) => {
+    const y = Number(m[1]);
+    if (valid(y)) add(y, y);
+  });
+  each(`\\b${Y}\\s+(?:companies|startups|batch(?:es)?|cohorts?)\\b`, (m) => {
+    const y = Number(m[1]);
+    if (valid(y)) add(y, y);
+  });
+  each(`\\b(?:last|past)\\s+(\\d+|${Object.keys(WORD_NUMBERS).join("|")})\\s+years?\\b`, (m) => {
+    const n = WORD_NUMBERS[m[1]] ?? Number(m[1]);
+    // Generous: "the last 2 years" in 2026 reaches back to 2024 batches.
+    if (n > 0 && n <= 30) add(Math.max(FIRST_BATCH_YEAR, current - n));
+  });
+  if (/\bthis year\b/.test(q)) add(current, current);
+  if (/\blast year\b/.test(q)) add(current - 1, current - 1);
+
+  if (!froms.length && !tos.length) return null;
+  const range: YearRange = {};
+  if (froms.length) range.from = Math.max(...froms);
+  if (tos.length) range.to = Math.min(...tos);
+  // Contradictory phrases ("after 2022 … before 2020"): apply nothing rather than return no companies.
+  if (range.from !== undefined && range.to !== undefined && range.from > range.to) return null;
+  return range;
+}
+
+/** "2022 onward", "up to 2014", "2019–2021", "2023". */
+export function describeYears(r: YearRange): string {
+  if (r.from !== undefined && r.to !== undefined) return r.from === r.to ? `${r.from}` : `${r.from}–${r.to}`;
+  return r.from !== undefined ? `${r.from} onward` : `up to ${r.to}`;
 }
 
 type Row = {
@@ -82,7 +161,14 @@ export async function retrieve(sql: Sql, scope: Scope, question: string): Promis
     };
   }
 
-  const searchable = scope.batch ? sql`${inScope} and c.batch = ${scope.batch}` : inScope;
+  // The batch year, not launched_at: that's YC's directory date (every 2005–2010 batch shows 2012).
+  const years = parseYearRange(question);
+  const batchYear = sql`substring(c.batch from '20[0-9][0-9]')::int`;
+  const withBatch = scope.batch ? sql`${inScope} and c.batch = ${scope.batch}` : inScope;
+  const searchable = years
+    ? sql`${withBatch} ${years.from !== undefined ? sql`and ${batchYear} >= ${years.from}` : sql``}
+        ${years.to !== undefined ? sql`and ${batchYear} <= ${years.to}` : sql``}`
+    : withBatch;
   const [{ skipped }] = await sql<{ skipped: number }[]>`
     select count(*)::int as skipped from companies c where ${searchable} and c.embedding is null`;
   const [vector] = await embed([question]);
@@ -91,5 +177,5 @@ export async function retrieve(sql: Sql, scope: Scope, question: string): Promis
     where ${searchable} and c.embedding is not null
     order by c.embedding <=> ${`[${vector.join(",")}]`}::vector, c.id
     limit ${TOP_K}`;
-  return { candidates: rows.map(toCandidate), skipped };
+  return { candidates: rows.map(toCandidate), skipped, years };
 }

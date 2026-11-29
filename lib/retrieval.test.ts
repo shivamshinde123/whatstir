@@ -80,6 +80,31 @@ describe("retrieve", () => {
     expect((await retrieve(sql, { sectorId: "healthcare" }, "x")).candidates).toHaveLength(TOP_K);
   });
 
+  it("keeps only the batch years a question asks for, and counts skipped within them (#88)", async () => {
+    for (const [id, batch] of [[1, "Summer 2019"], [2, "Winter 2022"], [3, "Fall 2024"], [4, "Spring 2026"], [5, "Winter 2023"]] as const) {
+      await sql`update companies set batch = ${batch}, launched_at = '2012-01-01' where id = ${id}`; // launched_at is ignored
+    }
+    const since = await retrieve(sql, { sectorId: "healthcare" }, "Which companies launched since 2022?");
+    expect(since.candidates.map((c) => c.id).sort()).toEqual([2, 3, 4]);
+    expect(since.skipped).toBe(1); // company 5 (2023) has no embedding
+    expect(since.years).toEqual({ from: 2022 });
+
+    const before = await retrieve(sql, { sectorId: "healthcare" }, "companies before 2020");
+    expect(before.candidates.map((c) => c.id)).toEqual([1]);
+    expect(before.skipped).toBe(0);
+
+    const plain = await retrieve(sql, { sectorId: "healthcare" }, "anything");
+    expect(plain.candidates).toHaveLength(4);
+    expect(plain.years).toBeNull();
+  });
+
+  it("never applies a year range to an explicit selection", async () => {
+    await sql`update companies set batch = 'Summer 2019' where id = 1`;
+    const r = await retrieve(sql, { sectorId: "healthcare", selectedIds: [1, 2] }, "which of these launched since 2022?");
+    expect(r.candidates.map((c) => c.id)).toEqual([1, 2]);
+    expect(r.years).toBeUndefined();
+  });
+
   it("carries each candidate's facts and problem card", async () => {
     await sql`update companies set batch = 'Summer 2021', launched_at = '2021-06-01', status = 'Acquired' where id = 1`;
     await sql`insert into problem_cards (company_id, customer, problem, model, source_hash) values (1, 'Clinics', 'No-shows', 'fake', 'h')`;

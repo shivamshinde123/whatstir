@@ -9,6 +9,7 @@ Query present companies and their optional theme memberships, plus sector-local 
   - If a subcategory is selected, an `EXISTS` subquery on `company_subcategories` narrows it further.
   - If companies are selected, it becomes `id = ANY(:ids)` and the vector search is skipped, because the selected companies are already the full scope.
 - **Ranking.** Results are ordered by cosine distance (`embedding <=> :q`, with id as a tiebreak), and the top 40 go to `gpt-6.1-sol`. Companies with no embedding yet are left out and counted as `skipped`; the prompt tells the model how many there are. Selected companies keep the order they were selected in, and ids from another sector are ignored.
+- **Year filter (#88).** `parseYearRange` reads an explicit range from the question: "since 2022", "after 2021", "before 2015", "between 2019 and 2021", "2019–2021", "founded in 2023", "2023 companies", "last 3 years", "this year". It's applied in SQL before the vector search on the **batch year** (`substring(batch from '20[0-9][0-9]')`), and `skipped` is counted within it. `launched_at` isn't used: it's YC's directory date, and every 2005–2010 batch shows 2012. Vague words ("recent", "new") and a bare "in 2023" apply nothing, because they often mean news or funding. The answer input states the range ("Batch years: 2022 onward …"). An explicit selection is never filtered.
 - **Prompt.** The system prompt sets the rules:
   - Use only the listed companies.
   - Cite them by id.
