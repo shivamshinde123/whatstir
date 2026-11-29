@@ -217,6 +217,71 @@ These are fixed templates, three per action, with `{scope}` filled in (decision 
 - Enrichment takes 50 companies at a time, 4 in parallel, until its time budget runs out. Embeddings go 256 texts per request.
 - A founders pass where every fetch failed counts as a failed run.
 
+**In plain terms.** Those five lines describe how a refresh avoids repeating work. Every company needs four costly steps: an embedding, a subcategory, a problem card and its founders. A refresh reloads about 5,000 companies, and most of them haven't changed. The design makes sure only companies whose data changed go through those steps again, and that a step left half-done gets picked up by a later run.
+
+#### 1. `source_hash`: a fingerprint of the company's data
+
+When the YC feed is loaded, each company is turned into a row (name, one-liner, description, tags, batch, sector and so on). [`hashRow`](../lib/refresh.ts) converts that row to JSON and takes its SHA-1:
+
+```
+{name:"Acme", one_liner:"AI for dentists", tags:[...], ...}  →  sha1  →  "9f3a…c2"
+```
+
+If any field changes, even by one character, the hash changes. If nothing changes, the hash stays the same. Comparing two short strings is enough to tell whether a company changed. You don't need to compare every field.
+
+#### 2. Each step keeps its own hash
+
+The `companies` table has four extra columns: `embedded_hash`, `assigned_hash`, `carded_hash` and `founders_hash`. When a step succeeds, it copies the current `source_hash` into its own column. That column means "I did this step for this version of the data."
+
+| Situation | source_hash | embedded_hash | Embed again? |
+|---|---|---|---|
+| New company | `abc` | null | yes |
+| Embedded, nothing changed | `abc` | `abc` | no |
+| YC edited the description | `def` | `abc` | yes |
+
+The steps are tracked separately, so one failure doesn't cost the others. Say the embedding succeeds and the problem card fails. Then `embedded_hash` matches `source_hash` but `carded_hash` doesn't, and the next run redoes only the card. The query that finds pending work is `pendingWhere` in [lib/enrich.ts](../lib/enrich.ts).
+
+#### 3. Upserts in batches of 500
+
+The changed rows are saved with one `INSERT … ON CONFLICT UPDATE` per batch. Each value in that statement is a parameter (`$1`, `$2`, …), and Postgres allows at most 65,535 parameters per statement. A row has about 15 to 20 columns, so 5,000 rows would need around 90,000 parameters and the database would reject it. With 500 rows per statement, each one uses about 10,000 parameters, well under the limit. The constant is `BATCH` in [lib/refresh.ts](../lib/refresh.ts).
+
+#### 4. Enrichment: 50 at a time, 4 in parallel, against a time budget
+
+The loop in `enrich()` in [lib/enrich.ts](../lib/enrich.ts) works like this:
+
+```
+until the time runs out (default 240 s):
+  get the next 50 companies that still have work to do
+  embed every company in the group that needs it, in one request
+  run the other steps 4 companies at a time
+```
+
+- **Time budget:** a refresh runs inside a serverless function with a time limit, so it stops before that limit is reached. Whatever is left over stays out of date (its hashes still don't match), and the next run continues from there. The work is spread across several runs and nothing is lost.
+- **4 in parallel:** fast enough without hitting the model API's rate limits or YC's pages too hard.
+- **Each company is tried at most once per run** (the `attempted` list). A company that keeps failing can't hold up the whole run.
+- **256 texts per embedding request:** this is the cap set by `EMBED_BATCH` in [lib/ai.ts](../lib/ai.ts). A normal group of 50 always fits in one request. The cap only matters when a call passes more texts than that, such as a large backfill, and then the texts are split into chunks of 256.
+
+#### 5. If every founders fetch fails, the run fails
+
+Founder names come from scraping YC's company pages. A few failures in a pass are normal: a page times out, or a company is gone. Those companies keep a mismatched hash and get retried next time, and the run is still marked `ok`. If every fetch in a pass fails, though, the likely cause is that YC is down or is blocking us. Calling that run "ok" would hide the problem, so the run is marked `failed` with the first error message, and you see it in the refresh status. The check is in `runFounders` in [lib/enrich.ts](../lib/enrich.ts):
+
+```ts
+const error = s.processed > 0 && s.failed === s.processed ? s.errors[0].message : null;
+```
+
+**Overall:** a mismatched hash means there is work to do, and a matching hash means that step is done. That single rule makes refreshes cheap, lets work resume after a timeout or failure, and lets each step retry on its own.
+
+#### What about hash collisions?
+
+They aren't a problem in practice.
+
+- **The hash is only ever compared with the same company's previous hash.** It never checks whether two companies share a hash. So the only failure would be YC editing a company and the new data happening to give exactly the same SHA-1 as the old data. That chance is about 1 in 2¹⁶⁰ per edit, around 10⁻⁴⁸.
+- **The birthday-paradox estimate doesn't change that.** Even if hashes were compared across all 5,000 companies, the chance of any collision would be about n²/2¹⁶¹, roughly 10⁻⁴¹.
+- **The known SHA-1 attacks don't apply.** Those collisions (SHAttered and later ones) take two inputs built on purpose by an attacker. The data here comes from the public yc-oss feed and has no reason to be built that way.
+- **The worst case is minor.** If a collision did happen, one company would keep an outdated embedding, problem card or founders list until its data changed again. A full re-enrich would fix it, and no data would be lost.
+
+SHA-256 would be a one-line swap, but it would rehash every row and trigger one full re-enrichment for no real gain.
+
 ### Sector mapping — [lib/sector.ts](../lib/sector.ts)
 - The yc-oss `industry` is slugified and matched against the 8 known sectors.
 - A missing or unknown industry goes to `other`, with the reason in `sector_reason`.
