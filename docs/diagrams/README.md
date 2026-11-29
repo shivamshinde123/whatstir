@@ -21,17 +21,17 @@ Tool logos come from [Simple Icons](https://simpleicons.org) (CC0). The company 
 
 # Digging deeper
 
-[`whatstir-digging-deeper.excalidraw`](whatstir-digging-deeper.excalidraw) is a seven-slide deck, in the same style, on the features the how-it-works deck doesn't cover. It stands on its own, so it can be shown first or second. New features get a new deck rather than more slides in an old one; an old deck is only corrected when a feature makes a slide wrong.
+[`digging-deeper/`](digging-deeper/) holds seven slides, one Excalidraw file each, in the same style, on the features the how-it-works deck doesn't cover. They stand on their own, so they can be shown first or second, and each file carries only its own screenshot. New features get a new deck rather than more slides in an old one; an old deck is only corrected when a feature makes a slide wrong.
 
 | # | Slide | What it explains |
 |---|---|---|
-| 1 | Six ways to dig deeper | The six features, one card each, with their PRs. |
-| 2 | Research several sectors at once | Select sectors → Research companies → one workspace over the union. Four rules: the union everywhere, groups keep their sector, one session per set, no reserved retrieval slots. |
-| 3 | Problem themes across sectors | Clustering the stored embeddings into themes (spherical k-means), naming them, and swapping them in at once. Screenshot of the themes page. |
-| 4 | Compare sectors side by side | The four kinds of panel, and how a share is counted, worked through on Healthcare. |
-| 5 | Problem themes over time | A theme's share of a period, and Rising/Fading as the percentage-point change from the earlier three years to the recent three, on a timeline of periods. |
-| 6 | Repeat founders | Opt-in founder fetching, LinkedIn URLs reduced to one handle, grouping, and why names aren't matched. |
-| 7 | Sharper answers, measured | The year filter, 60 candidates and the citation rule, with before/after eval results on the same 116 questions. |
+| 1 | [Six ways to dig deeper](digging-deeper/1-digging-deeper.excalidraw) | The six features, one card each, with their PRs. |
+| 2 | [Research several sectors at once](digging-deeper/2-research-several-sectors.excalidraw) | Select sectors → Research companies → one workspace over the union. Four rules: the union everywhere, groups keep their sector, one session per set, no reserved retrieval slots. |
+| 3 | [Problem themes across sectors](digging-deeper/3-problem-themes.excalidraw) | Clustering the stored embeddings into themes (spherical k-means), naming them, and swapping them in at once. Screenshot of the themes page. |
+| 4 | [Compare sectors side by side](digging-deeper/4-compare-sectors.excalidraw) | The four kinds of panel, and how a share is counted, worked through on Healthcare. |
+| 5 | [Problem themes over time](digging-deeper/5-problem-themes-over-time.excalidraw) | A theme's share of a period, and Rising/Fading as the percentage-point change from the earlier three years to the recent three, on a timeline of periods. |
+| 6 | [Repeat founders](digging-deeper/6-repeat-founders.excalidraw) | Opt-in founder fetching, LinkedIn URLs reduced to one handle, grouping, and why names aren't matched. |
+| 7 | [Sharper answers, measured](digging-deeper/7-sharper-answers-measured.excalidraw) | The year filter, 60 candidates and the citation rule, with before/after eval results on the same 116 questions. |
 
 The numbers come from the code and docs: `TOP_K` 60 (`lib/retrieval.ts`), seed 69 and at most 40 themes (`lib/theme-clustering.ts`), 2–4 sectors (`lib/sector-comparison.ts`), the 2005–2010 period and three-year windows (`lib/theme-trends.ts`), the founder counts from the repeat-founders page, and the eval results in [`rag-evaluation-results.md`](../rag-evaluation-results.md). The Healthcare shares on slide 4 and the theme example on slide 5 are read off the screenshots, which are from `docs/images/`. The LinkedIn handle on slide 6 ("jdoe") is made up.
 
