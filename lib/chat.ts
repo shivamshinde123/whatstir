@@ -158,6 +158,7 @@ export async function postMessage(
         candidates: found.candidates,
         earlier,
         skipped,
+        years: found.years,
         history,
       });
       text = a.text.trim() || "I couldn't find an answer among these companies.";

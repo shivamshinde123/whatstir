@@ -210,7 +210,7 @@ export async function runEval(sql: Sql, items: GoldItem[], opts: RunOptions = {}
 
 async function evalItem(sql: Sql, item: GoldItem, retrievalOnly: boolean): Promise<ItemResult> {
   const relevant = item.relevantIds ?? [];
-  const { candidates, skipped } = await retrieve(sql, item.scope, item.question);
+  const { candidates, skipped, years } = await retrieve(sql, item.scope, item.question);
   const retrievedIds = candidates.map((c) => c.id);
   const res: ItemResult = {
     question: item.question,
@@ -231,6 +231,7 @@ async function evalItem(sql: Sql, item: GoldItem, retrievalOnly: boolean): Promi
     question: item.question,
     candidates,
     skipped,
+    years,
     history: [],
   });
   const cited = filterIds(a.companyIds, candidates);
