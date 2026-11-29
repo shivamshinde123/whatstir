@@ -1,7 +1,7 @@
 import type { Sql } from "postgres";
-import { companyText, isFake, MODELS, structured } from "./ai";
-import { answer, filterIds, type Action } from "./answer";
-import { retrieve, TOP_K, type Scope } from "./retrieval";
+import { companyText, isFake, structured } from "./ai";
+import { answer, filterIds, type Action, type HistoryTurn } from "./answer";
+import { loadCompanies, retrieve, searchScope, TOP_K, type Scope } from "./retrieval";
 import { SECTOR_NAMES } from "./sector";
 
 /**
@@ -22,6 +22,10 @@ export interface GoldItem {
   expectWeb?: boolean;
   /** "synthetic" items label only the company they were written from, so precision isn't scored. */
   source: "synthetic" | "manual";
+  /** Earlier turns of the session, for follow-ups ("tell me more about this company"), issue #90. */
+  history?: HistoryTurn[];
+  /** Companies already on the session's grid, sent as "discussed earlier" like chat does (decision 76). */
+  earlierIds?: number[];
 }
 
 export interface ItemResult {
@@ -114,6 +118,13 @@ export function parseGold(text: string): GoldItem[] {
     if (typeof item.question !== "string" || !item.question.trim()) throw new Error(`gold line ${i + 1}: missing question`);
     if (typeof item.scope?.sectorId !== "string") throw new Error(`gold line ${i + 1}: missing scope.sectorId`);
     if (item.relevantIds && !item.relevantIds.every(Number.isInteger)) throw new Error(`gold line ${i + 1}: relevantIds must be integers`);
+    if (item.earlierIds && !(Array.isArray(item.earlierIds) && item.earlierIds.every(Number.isInteger))) {
+      throw new Error(`gold line ${i + 1}: earlierIds must be integers`);
+    }
+    const turnOk = (t: HistoryTurn) => (t?.role === "user" || t?.role === "assistant") && typeof t.content === "string";
+    if (item.history && !(Array.isArray(item.history) && item.history.every(turnOk))) {
+      throw new Error(`gold line ${i + 1}: history must be a list of { role: "user" | "assistant", content }`);
+    }
     items.push({ ...item, source: item.source === "synthetic" ? "synthetic" : "manual" });
   });
   return items;
@@ -169,7 +180,7 @@ async function writeQuestion(r: CardRow): Promise<GoldItem> {
     ? companyText(r)
     : (
         await structured<{ question: string }>(
-          MODELS.write,
+          judgeModel(),
           QUESTION_INSTRUCTIONS,
           [
             `Sector: ${SECTOR_NAMES[r.sector_id] ?? r.sector_id}`,
@@ -185,6 +196,82 @@ async function writeQuestion(r: CardRow): Promise<GoldItem> {
         )
       ).question.trim();
   return { question, scope: { sectorId: r.sector_id }, relevantIds: [r.id], source: "synthetic" };
+}
+
+// ---- labelling (judge) ----
+
+/**
+ * The eval's judge: writes synthetic questions and drafts list-question labels (#90). It's from a
+ * different vendor than the answer model being graded (gpt-6.1-sol), so labels don't lean toward
+ * that model's reading; gpt-6-luna proved unreliable here (missiles as "robots", missed teacher tools).
+ * EVAL_JUDGE_MODEL overrides it with any OpenRouter model id.
+ */
+export const JUDGE_MODEL = "anthropic/claude-sonnet-5.5";
+export const judgeModel = () => process.env.EVAL_JUDGE_MODEL?.trim() || JUDGE_MODEL;
+
+export interface LabelRequest {
+  question: string;
+  scope: Scope;
+  /** What a matching company must satisfy, e.g. "Its customers are hospitals or health systems." */
+  criterion: string;
+}
+
+export interface LabelMatch {
+  id: number;
+  name: string;
+  oneLiner: string | null;
+  customer: string | null;
+}
+
+type ScopeRow = LabelMatch & { description: string | null; problem: string | null; solution: string | null };
+
+const LABEL_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["match"],
+  properties: { match: { type: "boolean" } },
+};
+
+/**
+ * Asks the judge, for every searchable company in the question's scope (the same scope and year
+ * range retrieval uses), whether it meets the criterion. Returns the matches, to be reviewed by hand
+ * before they become `relevantIds`: the judge drafts labels, it doesn't decide them.
+ */
+export async function labelScope(sql: Sql, req: LabelRequest, concurrency = 8): Promise<{ total: number; matches: LabelMatch[] }> {
+  const { where } = searchScope(sql, req.scope, req.question);
+  const rows = await sql<ScopeRow[]>`select c.id, c.name, c.one_liner as "oneLiner", left(c.long_description, 1500) as description,
+      p.customer, p.problem, p.solution
+    from companies c left join problem_cards p on p.company_id = c.id
+    where ${where} and c.embedding is not null order by c.id`;
+  const matches: LabelMatch[] = [];
+  for (let i = 0; i < rows.length; i += concurrency) {
+    const verdicts = await Promise.all(rows.slice(i, i + concurrency).map((r) => judge(r, req.criterion)));
+    rows.slice(i, i + concurrency).forEach((r, j) => {
+      if (verdicts[j]) matches.push({ id: r.id, name: r.name, oneLiner: r.oneLiner, customer: r.customer });
+    });
+  }
+  return { total: rows.length, matches };
+}
+
+async function judge(r: ScopeRow, criterion: string): Promise<boolean> {
+  const facts = [
+    `Company: ${r.name}`,
+    `One-liner: ${r.oneLiner ?? ""}`,
+    `Customer: ${r.customer ?? ""}`,
+    `Problem: ${r.problem ?? ""}`,
+    `Solution: ${r.solution ?? ""}`,
+    `Description: ${r.description ?? ""}`,
+  ].join("\n");
+  // Fake: a match when the company's facts contain the criterion text, so tests can script labels.
+  if (isFake()) return facts.toLowerCase().includes(criterion.toLowerCase());
+  const res = await structured<{ match: boolean }>(
+    judgeModel(),
+    `You label data for a search evaluation. Decide strictly from the description whether the company meets the criterion. If the description doesn't support it, answer false.\nCriterion: ${criterion}`,
+    facts,
+    "label",
+    LABEL_SCHEMA,
+  );
+  return res.match === true;
 }
 
 // ---- running ----
@@ -212,16 +299,23 @@ async function evalItem(sql: Sql, item: GoldItem, retrievalOnly: boolean): Promi
   const relevant = item.relevantIds ?? [];
   const { candidates, skipped, years } = await retrieve(sql, item.scope, item.question);
   const retrievedIds = candidates.map((c) => c.id);
+  // A follow-up's company comes from the session, not the search, so retrieval isn't scored for it.
+  const followUp = Boolean(item.earlierIds?.length);
+  const scored = followUp ? [] : relevant;
   const res: ItemResult = {
     question: item.question,
     source: item.source,
     retrievedIds,
     skipped,
-    recall: recallAtK(retrievedIds, relevant, TOP_K),
-    hit10: relevant.length ? Number(retrievedIds.slice(0, 10).some((id) => relevant.includes(id))) : undefined,
-    rr: reciprocalRank(retrievedIds, relevant),
+    recall: recallAtK(retrievedIds, scored, TOP_K),
+    hit10: scored.length ? Number(retrievedIds.slice(0, 10).some((id) => scored.includes(id))) : undefined,
+    rr: reciprocalRank(retrievedIds, scored),
   };
   if (retrievalOnly) return res;
+
+  // As in chat: earlier grid companies the search didn't already return.
+  const earlier = await loadCompanies(sql, item.scope.sectorId, (item.earlierIds ?? []).filter((id) => !retrievedIds.includes(id)));
+  const offered = [...earlier, ...candidates];
 
   const sectorName = item.scope.sectorId.split("+").map((s) => SECTOR_NAMES[s] ?? s).join(" + ");
   const a = await answer({
@@ -230,17 +324,18 @@ async function evalItem(sql: Sql, item: GoldItem, retrievalOnly: boolean): Promi
     action: item.action ?? "ask",
     question: item.question,
     candidates,
+    earlier,
     skipped,
     years,
-    history: [],
+    history: item.history ?? [],
   });
-  const cited = filterIds(a.companyIds, candidates);
+  const cited = filterIds(a.companyIds, offered);
   res.citedIds = cited;
-  // Only relevant companies that retrieval found can be cited, so recall is measured against those.
-  const citable = relevant.filter((id) => retrievedIds.includes(id));
+  // Only relevant companies the model was shown can be cited, so recall is measured against those.
+  const citable = relevant.filter((id) => offered.some((c) => c.id === id));
   res.citationRecall = citable.length ? citable.filter((id) => cited.includes(id)).length / citable.length : undefined;
   if (item.source === "manual" && relevant.length) res.citationPrecision = precision(cited, relevant);
-  res.uncitedMentions = mentionedNames(a.text, candidates)
+  res.uncitedMentions = mentionedNames(a.text, offered)
     .filter((c) => !cited.includes(c.id))
     .map((c) => c.name);
   if (item.expectEmpty !== undefined) res.abstainedCorrectly = Number((cited.length === 0) === item.expectEmpty);

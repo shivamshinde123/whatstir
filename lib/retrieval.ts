@@ -142,18 +142,38 @@ export async function loadCompanies(sql: Sql, sectorId: string, ids: number[], t
   return ids.flatMap((id) => (byId.has(id) ? [toCandidate(byId.get(id)!)] : []));
 }
 
-/** Companies the model may cite for this question: the scope, ranked by similarity. */
-export async function retrieve(sql: Sql, scope: Scope, question: string): Promise<Retrieved> {
-  const inScope = sql`c.sector_id = any(${scope.sectorId.split("+")}::text[]) and c.missing_since is null ${
+function inScopeSql(sql: Sql, scope: Scope) {
+  return sql`c.sector_id = any(${scope.sectorId.split("+")}::text[]) and c.missing_since is null ${
     scope.subcategoryId
       ? sql`and exists (select 1 from company_subcategories cs
           where cs.company_id = c.id and cs.subcategory_id = ${scope.subcategoryId})`
       : sql``
   } ${scope.themeId ? sql`and exists (select 1 from company_themes ct where ct.company_id = c.id and ct.theme_id = ${scope.themeId})` : sql``}`;
+}
+
+/**
+ * The companies a question searches (alias `c`): the scope, its batch, and any year range the
+ * question asks for. Shared with the eval's labelling (#90), so labels cover exactly what's searched.
+ */
+export function searchScope(sql: Sql, scope: Scope, question: string) {
+  // The batch year, not launched_at: that's YC's directory date (every 2005–2010 batch shows 2012).
+  const years = parseYearRange(question);
+  const batchYear = sql`substring(c.batch from '20[0-9][0-9]')::int`;
+  const inScope = inScopeSql(sql, scope);
+  const withBatch = scope.batch ? sql`${inScope} and c.batch = ${scope.batch}` : inScope;
+  const where = years
+    ? sql`${withBatch} ${years.from !== undefined ? sql`and ${batchYear} >= ${years.from}` : sql``}
+        ${years.to !== undefined ? sql`and ${batchYear} <= ${years.to}` : sql``}`
+    : withBatch;
+  return { where, years };
+}
+
+/** Companies the model may cite for this question: the scope, ranked by similarity. */
+export async function retrieve(sql: Sql, scope: Scope, question: string): Promise<Retrieved> {
   if (scope.selectedIds?.length) {
     const rows = await sql<Row[]>`select ${columns(sql)} from companies c
       left join problem_cards p on p.company_id = c.id
-      where ${inScope} and c.id = any(${scope.selectedIds}::int[])`;
+      where ${inScopeSql(sql, scope)} and c.id = any(${scope.selectedIds}::int[])`;
     // Keep the user's selection order.
     const byId = new Map(rows.map((r) => [r.id, r]));
     return {
@@ -162,14 +182,7 @@ export async function retrieve(sql: Sql, scope: Scope, question: string): Promis
     };
   }
 
-  // The batch year, not launched_at: that's YC's directory date (every 2005–2010 batch shows 2012).
-  const years = parseYearRange(question);
-  const batchYear = sql`substring(c.batch from '20[0-9][0-9]')::int`;
-  const withBatch = scope.batch ? sql`${inScope} and c.batch = ${scope.batch}` : inScope;
-  const searchable = years
-    ? sql`${withBatch} ${years.from !== undefined ? sql`and ${batchYear} >= ${years.from}` : sql``}
-        ${years.to !== undefined ? sql`and ${batchYear} <= ${years.to}` : sql``}`
-    : withBatch;
+  const { where: searchable, years } = searchScope(sql, scope, question);
   const [{ skipped }] = await sql<{ skipped: number }[]>`
     select count(*)::int as skipped from companies c where ${searchable} and c.embedding is null`;
   const [vector] = await embed([question]);

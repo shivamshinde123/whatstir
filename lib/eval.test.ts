@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mentionedNames, parseGold, precision, reciprocalRank, recallAtK, summarize, type ItemResult } from "./eval";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { JUDGE_MODEL, judgeModel, mentionedNames, parseGold, precision, reciprocalRank, recallAtK, summarize, type ItemResult } from "./eval";
 
 describe("retrieval metrics", () => {
   it("recall@k counts relevant ids within the first k", () => {
@@ -72,5 +72,26 @@ describe("parseGold", () => {
     expect(() => parseGold(`{"scope":{"sectorId":"b2b"}}`)).toThrow("gold line 1: missing question");
     expect(() => parseGold(`{"question":"q","scope":{}}`)).toThrow("gold line 1: missing scope.sectorId");
     expect(() => parseGold(`{"question":"q","scope":{"sectorId":"b2b"},"relevantIds":["1"]}`)).toThrow("relevantIds must be integers");
+  });
+
+  it("accepts follow-ups with history and earlier companies, and rejects malformed ones (#90)", () => {
+    const [item] = parseGold(`{"question":"tell me more","scope":{"sectorId":"b2b"},"earlierIds":[7],"history":[{"role":"user","content":"AccessOwl"},{"role":"assistant","content":"AccessOwl does …"}]}`);
+    expect(item.earlierIds).toEqual([7]);
+    expect(item.history).toHaveLength(2);
+    expect(() => parseGold(`{"question":"q","scope":{"sectorId":"b2b"},"earlierIds":"7"}`)).toThrow("gold line 1: earlierIds must be integers");
+    expect(() => parseGold(`{"question":"q","scope":{"sectorId":"b2b"},"history":[{"role":"bot","content":"x"}]}`)).toThrow("history must be a list");
+    expect(() => parseGold(`{"question":"q","scope":{"sectorId":"b2b"},"history":[{"role":"user"}]}`)).toThrow("history must be a list");
+  });
+});
+
+describe("judgeModel", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("is Claude Sonnet 5.5 unless EVAL_JUDGE_MODEL names another OpenRouter model", () => {
+    vi.stubEnv("EVAL_JUDGE_MODEL", "");
+    expect(judgeModel()).toBe(JUDGE_MODEL);
+    expect(JUDGE_MODEL).toBe("anthropic/claude-sonnet-5.5");
+    vi.stubEnv("EVAL_JUDGE_MODEL", " anthropic/claude-opus-5.5 ");
+    expect(judgeModel()).toBe("anthropic/claude-opus-5.5");
   });
 });
