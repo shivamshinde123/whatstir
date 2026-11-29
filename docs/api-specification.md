@@ -88,7 +88,7 @@ Response:
   "newTileIds": [17], "tiles": [ … the full tile list … ], "skipped": 0 }
 ```
 - **Context carries through the session (decision 76):**
-  - Every company already in the session's grid (the 100 most recent) is offered to the model again on each question, next to this question's top 40.
+  - Every company already in the session's grid (the 100 most recent) is offered to the model again on each question, next to this question's top 60.
   - The whole conversation (the last 40 messages) is sent too, so "tell me more about this company" works.
   - Earlier companies can be cited even when the question is narrowed to a group or batch they're not in.
   - An explicit selection is exactly the selection.

@@ -25,7 +25,7 @@ Chat.submit(text) → Workspace.ask(text, scope)
           ├─ insert messages(role=user, scope)
           ├─ retrieval.retrieve(scope, text)
           │    ├─ ai.embed([text])                (text-embedding-3-small via OpenRouter)
-          │    └─ SQL: pgvector top 40 within scope (+ count skipped)
+          │    └─ SQL: pgvector top 60 within scope (+ count skipped)
           ├─ retrieval.loadCompanies(sector, earlierIds not already matched) → earlier
           ├─ answer.answer({ candidates, earlier, history, … })   (Structured Outputs: text, companyIds, webQuery);
           │    │                                                    skipped only if candidates AND earlier are empty

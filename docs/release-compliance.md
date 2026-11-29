@@ -17,7 +17,7 @@ scope changes which existing records can be included, not the data recipients.
 | 1. Privacy policy and terms | Action required before wider public operation | README explains personal use and AI recipients. Formal service disclosures and applicable jurisdictions are TBD. |
 | 2. Refund and cookie policies | Not applicable to this change | No payments; only the existing password cookie and local basket preference. |
 | 3. Optional processing consent | Not applicable to this change | No new tracking, forms for personal data, or optional SDKs. Sector selection is an explicit research action. |
-| 4. Data minimization | Implemented | Existing fields only, top-40 candidates and existing history limits. No new personal fields. |
+| 4. Data minimization | Implemented | Existing fields only, top-60 candidates and existing history limits. No new personal fields. |
 | 5. SDK and dependency audit | Implemented for this change | package.json and lockfile unchanged; no new recipient or dependency. Full historic dependency license audit remains TBD. |
 | 6. Dark patterns | Implemented | Combine toggle is reversible, selection starts empty and Open requires two sectors. No paid flows. |
 | 7. Unsupported claims | Implemented | Source coverage and unaffiliated notice stay visible. Top-40 union search does not claim exhaustive analysis or balanced sector coverage. |

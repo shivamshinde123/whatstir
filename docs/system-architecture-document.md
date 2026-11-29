@@ -33,7 +33,7 @@ Sector comparison is a read-only view over existing companies, source tags, sect
 2. **Browse.** The treemap reads `sector_counts`. The workspace loads the sector's slim company list once, then filters the basket by subcategory in the browser.
 3. **Ask.**
    1. The question is embedded with `text-embedding-3-small`.
-   2. pgvector finds the top 40 companies within the current scope (sector, plus subcategory if one is selected, or exactly the selected companies).
+   2. pgvector finds the top 60 companies within the current scope (sector, plus subcategory if one is selected, or exactly the selected companies).
    3. The companies already in the session's grid are added as "discussed earlier" (decision 76).
    4. The answer model receives both lists (id, name, one-liner, batch, status and problem card for each) and the session's conversation.
    5. It returns `{ text, companyIds, webQuery }` through Structured Outputs (a strict JSON schema).

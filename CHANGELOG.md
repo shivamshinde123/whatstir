@@ -5,6 +5,7 @@ All notable changes to Whatstir are recorded here. The format follows [Keep a Ch
 ## [Unreleased]
 
 ### Changed
+- **More complete answers to "which companies…" questions.** Each question now considers 60 candidate companies instead of 40, and the answer cites every candidate that fits, not just a few (#89).
 - Expand or collapse a problem-theme history by clicking anywhere in its Explorer row; comparison checkboxes remain independent.
 - Simplify sector selection: Select sectors, a count, primary Research companies, and Compare sectors plus View theme trends inside More analyses. Name the grouped analysis Problem themes, Shared problem themes and Problem themes over time (#82).
 
