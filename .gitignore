@@ -11,3 +11,6 @@ test-results/
 
 # Local deployment verification notes are not repository source.
 .pstack/deploy-reports/
+
+# RAG evaluation run outputs (issue #86); the gold set is committed.
+eval/runs/

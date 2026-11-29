@@ -27,6 +27,22 @@ Query present companies and their optional theme memberships, plus sector-local 
 - **Fake mode** (`AI_FAKE=1`) can be scripted for tests: a question containing `[ids:1,2]` cites exactly those ids, which still go through `filterIds`; `[fail]` makes it throw; anything else cites the first 3 candidates.
 - **JSON columns:** pass objects with `sql.json(value)`. `${JSON.stringify(x)}::jsonb` double-encodes with postgres.js v4 and stores a JSON string.
 
+## RAG evaluation (#86)
+An offline check of retrieval and answer quality, run by hand: `npm run eval`. It isn't part of CI, because it calls the real models on `DATABASE_URL` and costs money. Retrieval and answers are scored separately, because the answer model can only cite what retrieval found.
+- **Gold set.** `eval/gold.jsonl`, one JSON object per line (`//` lines are comments): `{ question, scope, action?, relevantIds?, expectEmpty?, expectWeb?, source }`.
+  - *Synthetic* items come from `npm run eval -- gold <n>`. For each sampled company (with a problem card and an embedding, in stable `md5(id)` order), the writing model writes a question from its card without naming it. That company is the only labelled relevant id, so labels are partial.
+  - *Manual* items are hand-written edge cases: unanswerable questions (`expectEmpty`) and questions needing outside facts (`expectWeb`). Real questions from `messages`, with corrected `relevantIds`, belong here too.
+- **Retrieval metrics** (`--retrieval-only` costs only embeddings): recall@40, hit@10, MRR (`rr`), and the mean number of in-scope companies skipped for having no embedding.
+- **Answer metrics:** citation recall (of relevant companies that were retrieved, the share cited); citation precision (manual items only, since synthetic labels are partial); the share of answers naming a candidate without citing it (whole-word, case-insensitive, names of 3+ characters); correct abstention; correct web-search routing. The web search itself isn't run.
+- **Output:** a summary table, and `eval/runs/<timestamp>.json` (gitignored) with the config (models, `TOP_K`), summary and per-question results, for comparing runs. A failing question is recorded with its error and the run continues.
+- **Code:** `lib/eval.ts` (pure metrics, `parseGold`, `generateSyntheticGold`, `runEval`) and `scripts/eval.mts`. In fake mode a synthetic question is the company's own `companyText`, whose fake embedding equals its stored vector, which is how the integration test checks the scoring end to end.
+- **Gold set contents (99 items):** 60 synthetic; 18 real questions from the chat history (`origin` names the message), with complete labels where they have ids, since every company in scope was judged by the writing model and the yes-list reviewed by hand; 18 unanswerable questions, checked by keyword search to have no match in their sector; and a few routing checks. Follow-ups that depend on chat history and broad aggregate questions are left out, because the eval sends no history and they have no right set.
+- **Baseline (2026-11-29, `text-embedding-3-small`, `gpt-6.1-sol`):**
+  - *Synthetic:* recall@40 0.98, hit@10 0.92, MRR 0.73, citation recall 1.0. These are an upper bound: each question paraphrases its company's own card.
+  - *Real questions:* named-company lookups are perfect (4/4). Filter questions ("Which Fall 2026 B2B companies sell to small businesses?") reach recall@40 0.70–0.86, and the first right company is sometimes ranked 8th–12th, because a customer type isn't what the embedding captures. "Launched since 2022" retrieves only 14 of 54 matching companies (recall 0.26), because vector search can't filter by date; the model then cites those 14 correctly. Citation precision averages 0.89 (11 items); the lowest, 0.43, is partly label strictness.
+  - *Behaviour:* web routing 17/17; abstention 16/18. Both misses cite a company with a tempting surface match (Aquarium Learning for aquarium fish; plant-based seafood for fishing fleets). The uncited-mention flag also fires when an answer names a company to say it isn't relevant.
+  - *Next experiments this points to:* a structured date/attribute filter alongside vector search, and a reranker for filter questions.
+
 ## Grid accumulation (the core rule)
 `appendTiles` (`lib/session.ts`) does the following in one transaction:
 1. It locks the session row (`SELECT … FOR UPDATE`) so that two answers landing at once can't pick the same positions.

@@ -267,7 +267,10 @@ npm run db:test:up     # start the test database (Docker, pgvector on port 54329
 npm test               # Vitest: unit, integration (real Postgres) and component tests
 npm run test:e2e       # Playwright against a production build
 npm run ci             # typecheck, lint, Vitest and Playwright, the same as the CI check
+npm run eval           # RAG evaluation against DATABASE_URL with the real models (costs money)
 ```
+
+`npm run eval` scores retrieval (recall@40, hit@10, MRR) and answers (citations, abstention, web-search routing) on the questions in `eval/gold.jsonl`. Add `-- --retrieval-only` to skip the answer model, or run `npm run eval -- gold 50` to write 50 synthetic questions from problem cards. See the technical design document for the metrics.
 
 Tests never call OpenRouter or YC. Vitest sets `AI_FAKE=1` and `FOUNDERS_FETCH=off`, and the e2e suite serves the feed from a local fixture server, so **you can work on the code without any API keys.**
 
