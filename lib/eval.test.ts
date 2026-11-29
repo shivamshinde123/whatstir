@@ -73,4 +73,13 @@ describe("parseGold", () => {
     expect(() => parseGold(`{"question":"q","scope":{}}`)).toThrow("gold line 1: missing scope.sectorId");
     expect(() => parseGold(`{"question":"q","scope":{"sectorId":"b2b"},"relevantIds":["1"]}`)).toThrow("relevantIds must be integers");
   });
+
+  it("accepts follow-ups with history and earlier companies, and rejects malformed ones (#90)", () => {
+    const [item] = parseGold(`{"question":"tell me more","scope":{"sectorId":"b2b"},"earlierIds":[7],"history":[{"role":"user","content":"AccessOwl"},{"role":"assistant","content":"AccessOwl does …"}]}`);
+    expect(item.earlierIds).toEqual([7]);
+    expect(item.history).toHaveLength(2);
+    expect(() => parseGold(`{"question":"q","scope":{"sectorId":"b2b"},"earlierIds":"7"}`)).toThrow("gold line 1: earlierIds must be integers");
+    expect(() => parseGold(`{"question":"q","scope":{"sectorId":"b2b"},"history":[{"role":"bot","content":"x"}]}`)).toThrow("history must be a list");
+    expect(() => parseGold(`{"question":"q","scope":{"sectorId":"b2b"},"history":[{"role":"user"}]}`)).toThrow("history must be a list");
+  });
 });

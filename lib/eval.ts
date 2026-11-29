@@ -1,7 +1,7 @@
 import type { Sql } from "postgres";
 import { companyText, isFake, MODELS, structured } from "./ai";
-import { answer, filterIds, type Action } from "./answer";
-import { retrieve, TOP_K, type Scope } from "./retrieval";
+import { answer, filterIds, type Action, type HistoryTurn } from "./answer";
+import { loadCompanies, retrieve, TOP_K, type Scope } from "./retrieval";
 import { SECTOR_NAMES } from "./sector";
 
 /**
@@ -22,6 +22,10 @@ export interface GoldItem {
   expectWeb?: boolean;
   /** "synthetic" items label only the company they were written from, so precision isn't scored. */
   source: "synthetic" | "manual";
+  /** Earlier turns of the session, for follow-ups ("tell me more about this company"), issue #90. */
+  history?: HistoryTurn[];
+  /** Companies already on the session's grid, sent as "discussed earlier" like chat does (decision 76). */
+  earlierIds?: number[];
 }
 
 export interface ItemResult {
@@ -114,6 +118,13 @@ export function parseGold(text: string): GoldItem[] {
     if (typeof item.question !== "string" || !item.question.trim()) throw new Error(`gold line ${i + 1}: missing question`);
     if (typeof item.scope?.sectorId !== "string") throw new Error(`gold line ${i + 1}: missing scope.sectorId`);
     if (item.relevantIds && !item.relevantIds.every(Number.isInteger)) throw new Error(`gold line ${i + 1}: relevantIds must be integers`);
+    if (item.earlierIds && !(Array.isArray(item.earlierIds) && item.earlierIds.every(Number.isInteger))) {
+      throw new Error(`gold line ${i + 1}: earlierIds must be integers`);
+    }
+    const turnOk = (t: HistoryTurn) => (t?.role === "user" || t?.role === "assistant") && typeof t.content === "string";
+    if (item.history && !(Array.isArray(item.history) && item.history.every(turnOk))) {
+      throw new Error(`gold line ${i + 1}: history must be a list of { role: "user" | "assistant", content }`);
+    }
     items.push({ ...item, source: item.source === "synthetic" ? "synthetic" : "manual" });
   });
   return items;
@@ -212,16 +223,23 @@ async function evalItem(sql: Sql, item: GoldItem, retrievalOnly: boolean): Promi
   const relevant = item.relevantIds ?? [];
   const { candidates, skipped, years } = await retrieve(sql, item.scope, item.question);
   const retrievedIds = candidates.map((c) => c.id);
+  // A follow-up's company comes from the session, not the search, so retrieval isn't scored for it.
+  const followUp = Boolean(item.earlierIds?.length);
+  const scored = followUp ? [] : relevant;
   const res: ItemResult = {
     question: item.question,
     source: item.source,
     retrievedIds,
     skipped,
-    recall: recallAtK(retrievedIds, relevant, TOP_K),
-    hit10: relevant.length ? Number(retrievedIds.slice(0, 10).some((id) => relevant.includes(id))) : undefined,
-    rr: reciprocalRank(retrievedIds, relevant),
+    recall: recallAtK(retrievedIds, scored, TOP_K),
+    hit10: scored.length ? Number(retrievedIds.slice(0, 10).some((id) => scored.includes(id))) : undefined,
+    rr: reciprocalRank(retrievedIds, scored),
   };
   if (retrievalOnly) return res;
+
+  // As in chat: earlier grid companies the search didn't already return.
+  const earlier = await loadCompanies(sql, item.scope.sectorId, (item.earlierIds ?? []).filter((id) => !retrievedIds.includes(id)));
+  const offered = [...earlier, ...candidates];
 
   const sectorName = item.scope.sectorId.split("+").map((s) => SECTOR_NAMES[s] ?? s).join(" + ");
   const a = await answer({
@@ -230,17 +248,18 @@ async function evalItem(sql: Sql, item: GoldItem, retrievalOnly: boolean): Promi
     action: item.action ?? "ask",
     question: item.question,
     candidates,
+    earlier,
     skipped,
     years,
-    history: [],
+    history: item.history ?? [],
   });
-  const cited = filterIds(a.companyIds, candidates);
+  const cited = filterIds(a.companyIds, offered);
   res.citedIds = cited;
-  // Only relevant companies that retrieval found can be cited, so recall is measured against those.
-  const citable = relevant.filter((id) => retrievedIds.includes(id));
+  // Only relevant companies the model was shown can be cited, so recall is measured against those.
+  const citable = relevant.filter((id) => offered.some((c) => c.id === id));
   res.citationRecall = citable.length ? citable.filter((id) => cited.includes(id)).length / citable.length : undefined;
   if (item.source === "manual" && relevant.length) res.citationPrecision = precision(cited, relevant);
-  res.uncitedMentions = mentionedNames(a.text, candidates)
+  res.uncitedMentions = mentionedNames(a.text, offered)
     .filter((c) => !cited.includes(c.id))
     .map((c) => c.name);
   if (item.expectEmpty !== undefined) res.abstainedCorrectly = Number((cited.length === 0) === item.expectEmpty);

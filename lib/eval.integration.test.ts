@@ -67,6 +67,23 @@ describe("runEval", () => {
     expect(summarize([cites, empty, web, failed]).errors).toEqual({ mean: 0.25, n: 4 });
   });
 
+  it("replays a follow-up: cites an earlier grid company the search didn't return, with the history sent (#90)", async () => {
+    // Company 5 has no embedding, so only the session's grid can offer it. "[fail-once]" passes only if history is sent.
+    const q = "tell me more about it [fail-once] [ids:5]";
+    const [r] = await runEval(sql, [{
+      question: q,
+      scope: { sectorId: "healthcare" },
+      relevantIds: [5],
+      earlierIds: [5],
+      history: [{ role: "user", content: q }, { role: "assistant", content: "Company 5 does problem 5." }],
+      source: "manual",
+    }]);
+    expect(r.error).toBeUndefined();
+    expect(r.retrievedIds).not.toContain(5);
+    expect(r).toMatchObject({ citedIds: [5], citationRecall: 1, citationPrecision: 1 });
+    expect(r.recall).toBeUndefined(); // a follow-up's company comes from the session, not the search
+  });
+
   it("doesn't score precision for synthetic items, whose labels are partial", async () => {
     const [r] = await runEval(sql, [{ question: "x [ids:1,2]", scope: { sectorId: "healthcare" }, relevantIds: [1], source: "synthetic" }]);
     expect(r.citationRecall).toBe(1);
