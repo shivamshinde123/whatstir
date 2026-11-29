@@ -271,6 +271,17 @@ const error = s.processed > 0 && s.failed === s.processed ? s.errors[0].message 
 
 **Overall:** a mismatched hash means there is work to do, and a matching hash means that step is done. That single rule makes refreshes cheap, lets work resume after a timeout or failure, and lets each step retry on its own.
 
+#### What about hash collisions?
+
+They aren't a problem in practice.
+
+- **The hash is only ever compared with the same company's previous hash.** It never checks whether two companies share a hash. So the only failure would be YC editing a company and the new data happening to give exactly the same SHA-1 as the old data. That chance is about 1 in 2¹⁶⁰ per edit, around 10⁻⁴⁸.
+- **The birthday-paradox estimate doesn't change that.** Even if hashes were compared across all 5,000 companies, the chance of any collision would be about n²/2¹⁶¹, roughly 10⁻⁴¹.
+- **The known SHA-1 attacks don't apply.** Those collisions (SHAttered and later ones) take two inputs built on purpose by an attacker. The data here comes from the public yc-oss feed and has no reason to be built that way.
+- **The worst case is minor.** If a collision did happen, one company would keep an outdated embedding, problem card or founders list until its data changed again. A full re-enrich would fix it, and no data would be lost.
+
+SHA-256 would be a one-line swap, but it would rehash every row and trigger one full re-enrichment for no real gain.
+
 ### Sector mapping — [lib/sector.ts](../lib/sector.ts)
 - The yc-oss `industry` is slugified and matched against the 8 known sectors.
 - A missing or unknown industry goes to `other`, with the reason in `sector_reason`.
