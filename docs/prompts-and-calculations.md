@@ -229,6 +229,100 @@ These are fixed templates, three per action, with `{scope}` filled in (decision 
 - **Statement used for naming:** the card's `customer + problem`, falling back to the one-liner.
 - **Time budget:** a run over 240 s fails and keeps the existing themes. A new set replaces the old one in a single transaction.
 
+#### K-means, explained step by step
+
+This is how Whatstir groups all ~6,400 companies into problem themes without anyone labelling them by hand.
+
+**1. Every company is an arrow.** A company's embedding is 1,536 numbers. Think of it as an arrow from the centre of a ball, pointing in the direction of what the company is *about*. Two clinic-scheduling startups point almost the same way; a payroll startup points somewhere else. The ball really has 1,536 dimensions, but the picture works the same on a flat compass, which the example below uses.
+
+**2. Only the direction matters ("spherical", "L2-normalised").** A long, detailed description and a short one about the same thing should count as the same. So every arrow is trimmed to length 1, which puts every company on the surface of the ball. Trimming means dividing each number by the arrow's length: the arrow (3, 4) has length √(3² + 4²) = 5, so it becomes (0.6, 0.8). That's all "spherical" means. Ordinary k-means would also compare lengths, and could group companies by how wordy their descriptions are instead of what they do.
+
+**3. Similarity = the dot product (cosine).** For two length-1 arrows, multiply them number by number and add up the results. That gives the cosine of the angle between them:
+- (1, 0) and (0.8, 0.6) → 1×0.8 + 0×0.6 = **0.8**: close in meaning.
+- Same direction gives 1, unrelated (a right angle) gives 0, opposite gives −1.
+
+This is the same similarity the chat's search uses to find companies.
+
+**4. K-means is like grouping people at a party.** To get 6,400 people into 40 conversation circles:
+1. Drop 40 flags, spread far apart (the seeding, step 5).
+2. Everyone walks to the flag closest to their own direction (highest cosine). If two flags tie, they take the first one.
+3. Each flag moves to the middle of its group (step 6).
+4. Everyone checks again: is a different flag now closer? People switch if so, and the flags move again.
+5. Stop when nobody switches, or after 20 rounds at most.
+
+Each final group is one theme.
+
+**5. Placing the first flags (k-means++).** Where the flags start matters: two flags placed side by side would split one real theme into two near-identical ones. K-means++ spreads them out:
+- The **first** flag goes on a company chosen at random.
+- Every **next** flag goes on a company picked at random, but weighted by its distance from the *nearest* flag already placed. Far-away companies are much more likely to be picked.
+- The distance is **(1 − cos)²**. Squaring makes the gap between near and far dramatic: a very similar company (cos ≈ 1) scores about 0, an unrelated one (cos = 0) scores 1, and an opposite one (cos = −1) scores 4.
+- If every company is already sitting on a flag (all their distances are 0), it stops early with fewer flags. Identical companies need only one theme.
+
+**6. Moving a flag = the normalised sum of its members.** To find a group's "middle direction", add up the members' arrows and trim the result back to length 1. Averaging angles directly wouldn't work in 1,536 dimensions; adding the arrows does. If a group ends up empty, its flag stays where it was.
+
+**7. How many flags: k = √n, capped at 40.** The number of themes grows with the data, but more slowly than the data:
+
+| Companies (n) | √n | k |
+|---|---|---|
+| 10 | 3.2 | 3 |
+| 100 | 10 | 10 |
+| 1,000 | 31.6 | 32 |
+| 2,500 | 50 | **40** (cap) |
+| 6,408 (production) | 80 | **40** (cap) |
+
+The cap keeps the theme list browsable. k is never more than n, because 3 companies can't form 5 themes, and never less than 1.
+
+**8. Repeatable "randomness": the LCG and seed 69.** The random picks in step 5 come from a linear congruential generator (LCG), a simple recipe for numbers that look random:
+
+> next = (previous × 1,664,525 + 1,013,904,223), keeping only the last 32 bits (mod 2³² = 4,294,967,296); then divide by 2³² to get a number between 0 and 1.
+
+Starting from **69**:
+
+| Step | Calculation | Result | As a fraction |
+|---|---|---|---|
+| 1 | 69 × 1,664,525 + 1,013,904,223 | 1,128,756,448 | 0.2628 |
+| 2 | 1,128,756,448 × 1,664,525 + 1,013,904,223, mod 2³² | 2,306,941,631 | 0.5371 |
+| 3 | the same again | 276,615,442 | 0.0644 |
+
+The same seed always gives the same sequence, so the same data always gives the **same 40 themes**. Real randomness would reshuffle the themes on every run, and the tests couldn't check exact results. The seed is 69 after the issue that added themes (#69); it has no other meaning.
+
+**9. A worked example (traced through the real code).** Six companies on a flat compass, k = 2, seed 69:
+
+| Company | Direction |
+|---|---|
+| Clinic A | 10° |
+| Clinic B | 30° |
+| Clinic C | 20° |
+| Payroll D | 200° |
+| Payroll E | 180° |
+| Payroll F | 220° |
+
+*First flag.* The first random number is 0.2628. 0.2628 × 6 = 1.58, which rounds down to position 1 (counting from 0), so the first flag goes on **Clinic B (30°)**.
+
+*Second flag.* Each company's weight is (1 − cos)² of its angle to Clinic B:
+
+| Company | Angle to B | cos | Weight (1 − cos)² | Chance of being picked |
+|---|---|---|---|---|
+| Clinic A | 20° | 0.940 | 0.0036 | 0.03% |
+| Clinic B | 0° | 1.000 | 0 | 0% |
+| Clinic C | 10° | 0.985 | 0.0002 | 0.002% |
+| Payroll D | 170° | −0.985 | 3.9395 | 34.7% |
+| Payroll E | 150° | −0.866 | 3.4821 | 30.6% |
+| Payroll F | 170° | −0.985 | 3.9395 | 34.7% |
+| **Total** | | | **11.3648** | |
+
+The second random number is 0.5371, and 0.5371 × 11.3648 = 6.1044. Walking down the list and adding the weights: after Payroll D the running total is 3.9433, which is still under 6.1044; after Payroll E it's 7.4254, which passes it. So the second flag goes on **Payroll E (180°)**. The clinics, at under 0.04% between them, were never realistic picks.
+
+*Round 1: everyone joins the closest flag.* Clinic A (20° from B, 170° from E), and Clinics B and C, join flag 1. Payroll D (20° from E) and F (40° from E) join flag 2.
+
+*Move the flags.* Add the clinic arrows: (0.985, 0.174) + (0.866, 0.500) + (0.940, 0.342) = (2.791, 1.016). The length is 2.970, so trimmed to length 1 it's (0.940, 0.342), which points at **20°**. The payroll flag moves to **200°** the same way.
+
+*Round 2.* Everyone checks again and nobody switches, so it stops: **{Clinic A, B, C}** and **{Payroll D, E, F}**. Running `clusterEmbeddings` on these six arrows returns exactly this: `[0, 0, 0, 1, 1, 1]`.
+
+**10. Naming the themes.** Each group is just a pile of companies until it's named. The writing model gets up to 8 example companies per theme, each described by its card's *customer + problem* (or its one-liner if it has no card), and names all the themes in one request (prompt 7). The examples describe the *problem*, not the product, because these are problem themes.
+
+**11. Safety.** The whole run has 240 seconds. A slower run fails and the existing themes stay. The new themes are built first, then swapped in as one database transaction, so nobody ever sees half old themes and half new ones.
+
 ### Theme stats — [lib/themes.ts](../lib/themes.ts)
 - **share** for a sector = companies in that sector / theme total.
 - **spread** = sectors holding at least 5% of the theme (`count × 20 ≥ total`).

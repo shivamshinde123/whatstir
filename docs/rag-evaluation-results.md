@@ -39,16 +39,101 @@ Whatstir is **reliable at what it says, and now much better at finding what it s
 
 Some questions count in two rows (a follow-up can also be a web question). List and date labels were drafted by `openai/gpt-6-luna` and corrected by hand; from now on the judge is Claude Sonnet 5.5 (decision 101).
 
-## How to read the metrics
+## Metrics
 
-- **Retrieved:** of the right companies, the share that reached the answer model's candidate list. The model can't cite anything else, so this is a ceiling.
-- **On the grid:** of the right companies, the share the answer actually cited. This is what the user sees: end-to-end recall.
-- **Precision:** of the cited companies, the share that are right. Only measured where the labels are complete, so not for synthetic questions.
-- **Abstention:** for unanswerable questions, the share where the answer cited nothing.
-- **Web routing:** the share of questions where the answer correctly asked for a web search, or correctly didn't.
-- **Uncited mentions:** answers that name a candidate company without citing it, so it never reaches the grid.
+The eval scores each question separately (`runEval` in `lib/eval.ts`), then averages each metric over the questions it applies to (`summarize`). A metric is left out for a question it doesn't apply to, so each metric has its own **n**. The keys below are the field names in the run files.
 
-## Results
+Notation, for one question:
+
+- **R**: the labelled right companies (`relevantIds`).
+- **Ret**: the companies retrieval returned, in rank order: the top K by similarity, where K = `TOP_K` (40 before, 60 after).
+- **O**: the companies offered to the answer model: Ret, plus "earlier" grid companies for follow-ups.
+- **C**: the companies the answer cited, after `filterIds` drops any id that wasn't offered.
+
+### What's being evaluated, and why in two stages
+
+The chat is a **RAG** system (retrieval-augmented generation): the answer model may only use the companies a search hands it.
+
+```
+question → [retrieval: the top K companies by meaning] → [answer model: writes text, cites companies] → the grid
+```
+
+Each stage is scored separately. A missing company could be the search's fault (it never reached the model) or the model's (it saw the company but didn't cite it). The two need different fixes, so a single end-of-pipeline score would hide which one to work on.
+
+### A worked example of every metric
+
+One made-up list question, with K = 60:
+
+- **R** = {A, B, C, D}: four right companies.
+- Retrieval ranks **A 3rd, B 12th and C 45th**. **D isn't in the top 60.** So the model is shown A, B and C, but never D.
+- The answer cites **C = {A, B, X}**, where X is a wrong company.
+- The answer's text also mentions company **Y**, which the model was shown but didn't cite.
+
+| Metric | Calculation | Value | Plain meaning |
+|---|---|---|---|
+| Recall@60 | {A, B, C} retrieved ÷ 4 right | 3 ÷ 4 = **0.75** | 75% of the right companies reached the model: the most it could possibly cite |
+| Hit@10 | Is any right company in the top 10? A is 3rd | **1** | At least one good answer is near the top |
+| Reciprocal rank | 1 ÷ rank of the first right company = 1 ÷ 3 | **0.33** | Rank 1 → 1, rank 2 → 0.5, rank 10 → 0.1, not found → 0 |
+| MRR | The mean of the reciprocal ranks over all questions, e.g. (1 + 0.5 + 0.33) ÷ 3 | **0.61** | How high good answers rank, overall |
+| Citation recall | Cited {A, B} ÷ shown-and-right {A, B, C} | 2 ÷ 3 = **0.67** | Blames only the model: it can't be expected to cite D, which it never saw |
+| On the grid (end-to-end recall) | Cited {A, B} ÷ all right {A, B, C, D} | 2 ÷ 4 = **0.50** | What the user gets: half the right companies became cards. Roughly recall × citation recall: 0.75 × 0.67 ≈ 0.50 |
+| Citation precision | Right among cited {A, B} ÷ cited {A, B, X} | 2 ÷ 3 = **0.67** | How trustworthy the cards are: 2 of 3 are right |
+| Uncited mentions | The text names Y, which was shown but isn't cited | **counts** | The text and the cards disagree |
+| Abstention (a different question: "Who sells canoes?", `expectEmpty`) | Cited nothing? | **1** if nothing cited | It says "nothing matches" when nothing does |
+| Web routing (another question: "Latest funding?", `expectWeb`) | Did it ask for a web search? | **1** if yes | It searches the web when needed, and only then |
+
+**The precision–recall tradeoff.** Citing more companies finds more of the right ones (higher recall), but also lets in more wrong ones (lower precision). Citing fewer does the opposite. Neither number alone tells you whether a change helped, which is why both are always reported. In #89, list recall on the grid rose from 0.63 to 0.73 while precision fell from 0.87 to 0.80.
+
+**Why each metric has its own n.** A metric is averaged only over the questions it applies to: abstention over the 18 unanswerable questions, precision over the 26 with complete labels. So "abstention 0.94" means 17 of 18. Averaging over all 116 questions would mix in questions where the metric means nothing.
+
+### Retrieval metrics
+
+These are scored on every question with labelled right companies, except follow-ups, whose company comes from the session rather than the search (n = 81: 60 synthetic, 14 list, 3 date, 4 lookups).
+
+| Metric (key) | What it measures | Formula | Before | After |
+|---|---|---|---|---|
+| **Recall@K** (`recall`) | Did the right companies reach the answer model at all? The model can't cite anything else, so this is the ceiling for everything after it. | \|R ∩ Ret\| / \|R\| | 0.924 (K = 40) | **0.969** (K = 60) |
+| **Hit@10** (`hit10`) | Was at least one right company in the top 10? | 1 if R ∩ top 10 of Ret is non-empty, else 0 | 0.901 | 0.914 |
+| **MRR**, mean reciprocal rank (`rr`, one question's reciprocal rank) | How high the *first* right company ranks: 1 at rank 1, 0.5 at rank 2, 0.25 at rank 4. Matters if fewer candidates are sent, or results are shown in rank order. | 1 / (rank of the first company of R in Ret), or 0 if none was retrieved; MRR is the mean | 0.705 | 0.724 |
+| **Skipped per question** (`skippedPerQuestion`) | Companies in scope the search couldn't consider because they have no embedding yet. A count, not a share. | Number of in-scope companies with `embedding is null` | 0 | 0 |
+
+### Answer metrics
+
+| Metric (key) | What it measures | Formula | Scored on | Before | After |
+|---|---|---|---|---|---|
+| **Citation recall** (`citationRecall`) | Of the right companies the model was *shown*, the share it cited. This isolates the answer model from retrieval. | \|C ∩ R ∩ O\| / \|R ∩ O\|; undefined when no right company was offered | Questions with labelled right companies and at least one of them offered (before n = 85, after n = 86) | 0.961 | 0.966 |
+| **Citation precision** (`citationPrecision`) | Of the companies cited, the share that are right. | \|C ∩ R\| / \|C\|; undefined when nothing was cited | Hand-labelled questions only (lists, dates, lookups, follow-ups; n = 26), because synthetic questions label only one right company and other good citations would count as wrong | 0.925 | **0.881** |
+| **Uncited mentions** (`answersWithUncitedMentions`) | Answers that *name* an offered company in the text without citing it, so it never reaches the grid. | Share of answers whose text contains an offered company's name (whole word, case-insensitive, names of 3+ characters) that isn't in C | Every answered question (n = 116) | 0.009 (1 answer) | 0.009 (1 answer) |
+| **Abstention** (`abstainedCorrectly`) | When no company fits, does the answer cite nothing? | 1 if (\|C\| = 0) matches `expectEmpty`, else 0 | Questions with `expectEmpty` (n = 18, all unanswerable) | 0.833 (15 / 18) | **0.944** (17 / 18) |
+| **Web routing** (`webCorrect`) | Does the answer ask for a web search exactly when the question needs outside facts? | 1 if (`webQuery` is set) matches `expectWeb`, else 0 | Questions with `expectWeb` (n = 31: 11 should search, 20 shouldn't) | 0.968 (30 / 31) | **1.000** (31 / 31) |
+| **Errors** (`errors`) | Questions where retrieval or the answer threw. The run records them and continues. | Errored questions / all questions | Every question (n = 116) | 0 | 0 |
+
+### Derived metrics (computed from the run files, not in the summary)
+
+| Metric | What it measures | Formula | Before | After |
+|---|---|---|---|---|
+| **On the grid**, end-to-end recall | Of the right companies, the share the user actually sees as cards. This is the headline number; it's roughly recall@K × citation recall. | \|C ∩ R\| / \|R\| | see the table below | see the table below |
+| **Companies cited per answer** | How many cards an answer adds to the grid. More isn't better: it's the price of the "cite every match" rule. | \|C\| | 2.7 (synthetic) | 4.6 (synthetic) |
+
+### Each metric by question type
+
+| Question type | n | Recall@K | Hit@10 | MRR | Citation recall | On the grid | Precision | Cited per answer |
+|---|---|---|---|---|---|---|---|---|
+| Synthetic, before | 60 | 0.98 | 0.92 | 0.73 | 1.00 | 0.98 | – | 2.7 |
+| Synthetic, after | 60 | 0.98 | 0.92 | 0.73 | 1.00 | 0.98 | – | 4.6 |
+| List, before | 14 | 0.81 | 0.86 | 0.63 | 0.77 | 0.63 | 0.87 | 8.5 |
+| List, after | 14 | **0.91** | 0.86 | 0.63 | 0.79 | **0.73** | 0.80 | 13.5 |
+| Date, before | 3 | 0.17 | 0.67 | 0.22 | 0.96 | 0.17 | 0.96 | 5.3 |
+| Date, after | 3 | **0.92** | 1.00 | 0.73 | 1.00 | **0.92** | 0.84 | 21.0 |
+| Lookup, before and after | 4 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.0 |
+| Follow-up, before and after | 6 | – | – | – | 1.00 | 1.00 | 1.00 | 1.0 |
+
+Notes:
+- Synthetic and lookup scores are the same before and after: nearly all their right companies already ranked inside the top 40, and they have no year ranges. One synthetic question misses its company in both runs; it's one of hundreds of B2B companies that fit its vague wording. What changed for synthetic questions is how many companies an answer cites.
+- Date citation recall before has n = 2: in the accounting question, no right company was retrieved, so there was nothing to cite.
+- In "after", one list question has no precision: "Spring 2026 … small businesses" cited nothing.
+
+## Headline results
 
 | Question type | Before | After |
 |---|---|---|
@@ -117,7 +202,16 @@ All three misses share one pattern: a company whose name or topic matches the qu
 | Vector search merged with Postgres full-text search | 0.78 | 0.93 | 0.95 |
 | Vector search merged with the rewrite | 0.76 | 0.87 | 0.99 |
 
-Full-text search added nothing, because `websearch_to_tsquery` needs every word of the question to match. 60 was chosen over 80 because it covers the date question's 53 companies, and each extra candidate makes the prompt longer.
+How these were measured cheaply: instead of retrieving 40, then 60, then 80 separately, each question's **whole scope** was ranked once (every company, best first). Recall at 40, 60 and 80 is then read off the same ranking, so the experiment cost only embeddings.
+
+What each option is:
+
+- **More candidates (K).** The simplest lever: send the model more companies. More right companies get in, but every candidate makes the prompt longer, so each answer costs more and takes longer.
+- **Full-text (keyword) search.** Postgres's built-in word search, ranked by `ts_rank`. It added nothing because `websearch_to_tsquery` joins the question's words with AND. "Which Fall 2026 B2B companies sell to small businesses?" becomes *fall AND 2026 AND b2b AND compani AND sell AND small AND busi* (words are cut to their stems, and filler words like "which" and "to" are dropped). Almost no company description contains every one of those words, so it matched almost nothing.
+- **Question rewriting (HyDE, "hypothetical document embeddings").** A model rewrites the question as a short made-up description of an ideal matching company, and that description is embedded instead of the question. Company descriptions resemble other descriptions more than they resemble questions, so this can rank better. Here it nudged the top 10 up, but lowered recall at 40 and 60, and it costs an extra model call on every question.
+- **Merging two rankings (reciprocal rank fusion, RRF).** Each company gets **1 ÷ (60 + its rank)** points from each list, and the points are added up. A company ranked 1st by one list and 5th by the other scores 1/61 + 1/65 ≈ 0.0318. One ranked 1st by only one list scores 1/61 ≈ 0.0164. Companies both lists like rise to the top. The 60 is the standard smoothing constant for RRF (unrelated to K = 60): it stops the top few ranks from dominating. Merging with full-text search changed little because full-text barely matched; merging with the rewrite helped at 80 but hurt at 60.
+
+60 was chosen over 80 because it covers the date question's 53 companies, and each extra candidate makes the prompt longer.
 
 **Citation rule (#89),** with 60 candidates, on the 17 list and date questions:
 
@@ -127,6 +221,8 @@ Full-text search added nothing, because `websearch_to_tsquery` needs every word 
 | "Cite every match" | 0.78 | 0.79 |
 | **"Cite every company whose customer, problem or description fits; a related area isn't enough" (kept)** | **0.77** | **0.81** |
 | "Only if clearly matching; leave out guesses" (6 questions only) | 0.47 | 0.85 |
+
+This is the precision–recall tradeoff, tuned with words instead of numbers. Looser wording cites more (higher recall, lower precision); stricter wording cites less. The kept wording gets nearly the recall of "cite every match" without its precision loss, because "a related area isn't enough" filters out companies that are merely in the same field.
 
 ## Known limits
 
