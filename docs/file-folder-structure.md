@@ -34,6 +34,7 @@ Whatstir/
 ├─ README.md                       overview, screenshots, run-your-own setup and deploy guide
 ├─ docs/                           this documentation; initial_idea.md is the requirements source
 │  ├─ rag-evaluation-results.md     the latest RAG evaluation results (#90)
+│  ├─ prompts-and-calculations.md   every AI prompt and calculation, with its file
 │  └─ images/                      README screenshots
 ├─ public/                         static files served as-is (landscape-hills.jpg, the home hero photo)
 ├─ e2e/                            Playwright specs (*.spec.ts), global-setup.ts (e2e DB + feed server), feed-server.ts, db-urls.ts
