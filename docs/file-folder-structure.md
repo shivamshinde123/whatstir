@@ -29,7 +29,8 @@ Whatstir/
 ├─ components/                     UI components (see component-map.md)
 ├─ lib/                            server-only modules plus *.test.ts beside them
 ├─ db/migrations/                  001_init.sql, …
-├─ scripts/                        migrate.mts, refresh.mts, generate-subcategories.mts, backfill.mts
+├─ scripts/                        migrate.mts, refresh.mts, generate-subcategories.mts, backfill.mts, eval.mts
+├─ eval/                           gold.jsonl (RAG evaluation questions); runs/ holds results and is gitignored
 ├─ README.md                       overview, screenshots, run-your-own setup and deploy guide
 ├─ docs/                           this documentation; initial_idea.md is the requirements source
 │  └─ images/                      README screenshots

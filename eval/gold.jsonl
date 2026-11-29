@@ -1,0 +1,70 @@
+// RAG evaluation gold set (issue #86). One JSON object per line; see docs/technical-design-document.md → RAG evaluation.
+// Hand-written edge cases: unanswerable questions should cite nothing; questions needing outside facts should ask for a web search.
+{"question":"Which startups build and operate commercial whaling ships?","scope":{"sectorId":"healthcare"},"expectEmpty":true,"expectWeb":false,"source":"manual"}
+{"question":"Which companies sell handmade wooden canoes through their own retail showrooms?","scope":{"sectorId":"fintech"},"expectEmpty":true,"source":"manual"}
+{"question":"Which companies here run a chain of physical hair salons?","scope":{"sectorId":"government"},"expectEmpty":true,"source":"manual"}
+{"question":"Which of the AI sales-automation startups raised the largest funding round this year, and who led it?","scope":{"sectorId":"b2b"},"expectWeb":true,"source":"manual"}
+{"question":"Who are the current CEOs of the companies helping clinics with medical billing, and what did they do before?","scope":{"sectorId":"healthcare"},"expectWeb":true,"source":"manual"}
+{"question":"Which companies help clinics reduce patient no-shows?","scope":{"sectorId":"healthcare"},"expectWeb":false,"source":"manual"}
+{"question":"Which startups help small landlords collect rent and handle maintenance requests?","scope":{"sectorId":"real-estate-and-construction"},"expectWeb":false,"source":"manual"}
+// Synthetic: written by the writing model from one company's problem card (npm run eval -- gold <n>); relevantIds is that company only.
+{"question":"What services help travelers from countries with limited visa-free access obtain tourist visas?","scope":{"sectorId":"consumer"},"relevantIds":[34761],"source":"synthetic"}
+{"question":"What startups help teams running language models on dedicated GPUs reduce prompt-processing delays and improve time to first token?","scope":{"sectorId":"b2b"},"relevantIds":[31074],"source":"synthetic"}
+{"question":"Which startups help utilities remotely access electricity and water consumption data from standard meters?","scope":{"sectorId":"industrials"},"relevantIds":[26801],"source":"synthetic"}
+{"question":"What AI tools help sales teams automate follow-ups and CRM updates so reps spend less time on administrative work?","scope":{"sectorId":"b2b"},"relevantIds":[26690],"source":"synthetic"}
+{"question":"How can delivery companies help couriers quickly find parking and the correct building entrance at each stop?","scope":{"sectorId":"b2b"},"relevantIds":[29125],"source":"synthetic"}
+{"question":"What tools help consulting firms use AI agents to manage client coordination and other human workflows during engagements?","scope":{"sectorId":"b2b"},"relevantIds":[31488],"source":"synthetic"}
+{"question":"What tools help doctors quickly find reliable answers to clinical questions during patient care?","scope":{"sectorId":"healthcare"},"relevantIds":[1994],"source":"synthetic"}
+{"question":"Which startups help energy companies discover new uranium deposits to supply fuel for nuclear power?","scope":{"sectorId":"industrials"},"relevantIds":[31158],"source":"synthetic"}
+{"question":"What companies help people enjoy restaurant-quality dinners at home without spending hours cooking or settling for mediocre takeout?","scope":{"sectorId":"consumer"},"relevantIds":[23084],"source":"synthetic"}
+{"question":"What tools help sales teams research prospects and understand their businesses so they can personalize outreach?","scope":{"sectorId":"b2b"},"relevantIds":[610],"source":"synthetic"}
+{"question":"Which startups help engineering and DevOps teams share server connections and get quick troubleshooting help from colleagues?","scope":{"sectorId":"b2b"},"relevantIds":[12039],"source":"synthetic"}
+{"question":"What tools help developers building agents and real-time apps manage durable, real-time data streams without operating clusters?","scope":{"sectorId":"b2b"},"relevantIds":[30935],"source":"synthetic"}
+{"question":"What startups help people with chronic insomnia address underlying psychological causes when basic sleep-hygiene advice falls short?","scope":{"sectorId":"healthcare"},"relevantIds":[28793],"source":"synthetic"}
+{"question":"What companies help businesses scale agency services with AI automation instead of billing only for human hours?","scope":{"sectorId":"b2b"},"relevantIds":[29504],"source":"synthetic"}
+{"question":"What startups help computer vision teams generate synthetic training data to avoid slow, costly, privacy-sensitive manual data collection and labeling?","scope":{"sectorId":"b2b"},"relevantIds":[13405],"source":"synthetic"}
+{"question":"What startups help healthcare providers automate tedious administrative workflows?","scope":{"sectorId":"healthcare"},"relevantIds":[27269],"source":"synthetic"}
+{"question":"What startups help travelers discover, plan, and book trips without wading through bland listings and endless reviews?","scope":{"sectorId":"consumer"},"relevantIds":[833],"source":"synthetic"}
+{"question":"What tools help online stores increase sales by encouraging customers to refer friends?","scope":{"sectorId":"b2b"},"relevantIds":[138],"source":"synthetic"}
+{"question":"Which companies help STEM students in Europe gain practical software engineering skills beyond outdated, theoretical university courses?","scope":{"sectorId":"education"},"relevantIds":[21827],"source":"synthetic"}
+{"question":"What platforms help independent creators build online businesses by selling courses and recurring subscriptions?","scope":{"sectorId":"b2b"},"relevantIds":[22278],"source":"synthetic"}
+{"question":"What tools help trucking fleets manage back-office operations like compliance, payroll, and recruiting?","scope":{"sectorId":"b2b"},"relevantIds":[25576],"source":"synthetic"}
+{"question":"What companies help intermediate and advanced language learners and heritage speakers improve literacy with real-world content matched to their level?","scope":{"sectorId":"consumer"},"relevantIds":[28997],"source":"synthetic"}
+{"question":"What companies help startups compliantly change their business address and manage mail virtually?","scope":{"sectorId":"b2b"},"relevantIds":[13512],"source":"synthetic"}
+{"question":"What tools help large enterprises personalize account management at scale and identify customer accounts needing proactive support?","scope":{"sectorId":"b2b"},"relevantIds":[30362],"source":"synthetic"}
+{"question":"Which startups help home service businesses capture job details, understand work in progress, and complete tasks more effectively in the field?","scope":{"sectorId":"b2b"},"relevantIds":[29350],"source":"synthetic"}
+{"question":"What startups help shipping carriers prevent failed deliveries when recipients are unavailable?","scope":{"sectorId":"consumer"},"relevantIds":[433],"source":"synthetic"}
+{"question":"What companies help collectors buy and sell collectibles safely by verifying authenticity and reducing counterfeit risk?","scope":{"sectorId":"consumer"},"relevantIds":[12362],"source":"synthetic"}
+{"question":"Which startups help air traffic control operators manage staff shortages and airspace capacity constraints with remote tower technology?","scope":{"sectorId":"industrials"},"relevantIds":[31501],"source":"synthetic"}
+{"question":"What companies help Latin American renters earn rewards for paying rent and help landlords offer benefits to tenants?","scope":{"sectorId":"real-estate-and-construction"},"relevantIds":[25404],"source":"synthetic"}
+{"question":"Which startups help government defense agencies manufacture equipment faster and at lower cost?","scope":{"sectorId":"industrials"},"relevantIds":[32194],"source":"synthetic"}
+{"question":"Which startups help defense, commercial, and medical organizations reduce downtime by autonomously delivering critical supplies with vertical-takeoff aircraft?","scope":{"sectorId":"industrials"},"relevantIds":[1457],"source":"synthetic"}
+{"question":"What companies help teams build and deploy custom AI agents to automate complex, long-running business operations?","scope":{"sectorId":"b2b"},"relevantIds":[25995],"source":"synthetic"}
+{"question":"What marketplaces help companies find and connect with qualified job candidates?","scope":{"sectorId":"b2b"},"relevantIds":[1700],"source":"synthetic"}
+{"question":"What startups help customer support teams consolidate conversations from Slack, Teams, and email into a single queue for investigating and resolving tickets?","scope":{"sectorId":"b2b"},"relevantIds":[30957],"source":"synthetic"}
+{"question":"How can developers deploying visual AI models at scale measure performance and systematically improve them?","scope":{"sectorId":"b2b"},"relevantIds":[28994],"source":"synthetic"}
+{"question":"What tools help iOS app teams capture and review app videos to find problems and troubleshoot them?","scope":{"sectorId":"b2b"},"relevantIds":[550],"source":"synthetic"}
+{"question":"What tools help quick-service restaurant operators measure service times and pinpoint bottlenecks that slow down orders?","scope":{"sectorId":"b2b"},"relevantIds":[21962],"source":"synthetic"}
+{"question":"What tools help patent attorneys and in-house IP teams review documents efficiently using transparent, trustworthy AI?","scope":{"sectorId":"b2b"},"relevantIds":[31167],"source":"synthetic"}
+{"question":"What startups help video publishers deliver high-quality streams at scale without relying on costly additional CDN infrastructure?","scope":{"sectorId":"b2b"},"relevantIds":[1559],"source":"synthetic"}
+{"question":"Which startups help MENA e-commerce businesses modernize fulfillment and delivery operations to reduce failed deliveries and costs?","scope":{"sectorId":"b2b"},"relevantIds":[24385],"source":"synthetic"}
+{"question":"What apps help people reduce compulsive pornography use and improve focus, relationships, and mental health?","scope":{"sectorId":"healthcare"},"relevantIds":[27095],"source":"synthetic"}
+{"question":"Which startups help banks, fintechs, investment platforms, and sharing-economy businesses verify identities faster and reduce customer onboarding costs?","scope":{"sectorId":"b2b"},"relevantIds":[22944],"source":"synthetic"}
+{"question":"What startups help pharmaceutical companies predict missing patient biology data to identify better candidates for drug trials?","scope":{"sectorId":"healthcare"},"relevantIds":[31108],"source":"synthetic"}
+{"question":"Which startups build cloud-native operational databases for global enterprises needing fast data ingestion and queries at high concurrency?","scope":{"sectorId":"b2b"},"relevantIds":[134],"source":"synthetic"}
+{"question":"Which startups help websites recommend relevant products to visitors, like major online retailers do?","scope":{"sectorId":"consumer"},"relevantIds":[245],"source":"synthetic"}
+{"question":"What platforms help individuals and teams address wellbeing challenges and improve team performance?","scope":{"sectorId":"b2b"},"relevantIds":[25929],"source":"synthetic"}
+{"question":"What startups help dentists automate precise tooth preparation and surgery to reduce procedure time, patient discomfort, and costs?","scope":{"sectorId":"healthcare"},"relevantIds":[13118],"source":"synthetic"}
+{"question":"What companies help business teams keep records consistent across CRMs, spreadsheets, databases, and websites without manual copying?","scope":{"sectorId":"b2b"},"relevantIds":[24384],"source":"synthetic"}
+{"question":"How can B2B companies find active deals where buyers are evaluating competitors so they can participate?","scope":{"sectorId":"b2b"},"relevantIds":[13104],"source":"synthetic"}
+{"question":"What companies help businesses verify account holders and prevent fraud through a single integration?","scope":{"sectorId":"b2b"},"relevantIds":[31080],"source":"synthetic"}
+{"question":"What startups use AI to automate underwriting, loan servicing, collections, and back-office work for banks, credit unions, and other lenders?","scope":{"sectorId":"fintech"},"relevantIds":[33023],"source":"synthetic"}
+{"question":"What tools help B2B companies streamline fragmented order-to-cash workflows, including collections, payment tracking, and reconciliation?","scope":{"sectorId":"fintech"},"relevantIds":[13333],"source":"synthetic"}
+{"question":"What software helps cafe owners manage daily operations and grow their business without getting bogged down in administrative tasks?","scope":{"sectorId":"b2b"},"relevantIds":[12565],"source":"synthetic"}
+{"question":"Which startups help businesses distribute interactive product experiences across other channels so customers can take action without returning to an app or website?","scope":{"sectorId":"b2b"},"relevantIds":[21862],"source":"synthetic"}
+{"question":"What platforms help creators of AI characters and serialized stories earn direct revenue from their fan communities?","scope":{"sectorId":"consumer"},"relevantIds":[25279],"source":"synthetic"}
+{"question":"What startups help warehouse operators automate inventory tracking with autonomous drones?","scope":{"sectorId":"industrials"},"relevantIds":[1950],"source":"synthetic"}
+{"question":"What platforms help fashion brands and influencers sell through online stores while reducing inventory risk?","scope":{"sectorId":"consumer"},"relevantIds":[1089],"source":"synthetic"}
+{"question":"What AI accounting tools help small businesses in Latin America prepare financial statements in real time?","scope":{"sectorId":"b2b"},"relevantIds":[27140],"source":"synthetic"}
+{"question":"Which startups help companies limit employee and AI agent access to sensitive data?","scope":{"sectorId":"b2b"},"relevantIds":[22079],"source":"synthetic"}
+{"question":"What tools help people generate text that matches their personal writing style?","scope":{"sectorId":"consumer"},"relevantIds":[28418],"source":"synthetic"}

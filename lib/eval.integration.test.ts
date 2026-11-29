@@ -1,0 +1,75 @@
+// @vitest-environment node
+import type { Sql } from "postgres";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createTestDb, insertCompany } from "@/test/db";
+import { companyText, fakeEmbedding } from "./ai";
+import { generateSyntheticGold, runEval, summarize, type GoldItem } from "./eval";
+
+let sql: Sql;
+let drop: () => Promise<void>;
+beforeAll(async () => {
+  ({ sql, drop } = await createTestDb());
+  const add = async (id: number, sector: string, { card = true, embedded = true } = {}) => {
+    await insertCompany(sql, { id, sector_id: sector });
+    await sql`update companies set one_liner = ${`Thing ${id}`} where id = ${id}`;
+    if (embedded) {
+      const v = fakeEmbedding(companyText({ name: `Company ${id}`, one_liner: `Thing ${id}`, long_description: null, tags: [] }));
+      await sql`update companies set embedding = ${`[${v.join(",")}]`}::vector where id = ${id}`;
+    }
+    if (card) {
+      await sql`insert into problem_cards (company_id, customer, problem, model, source_hash)
+        values (${id}, 'clinics', ${`problem ${id}`}, 'fake', 'h')`;
+    }
+  };
+  for (const id of [1, 2, 3]) await add(id, "healthcare");
+  await add(4, "healthcare", { card: false }); // no card: not sampled, still retrievable
+  await add(5, "healthcare", { embedded: false }); // not searchable: not sampled
+  await add(6, "fintech");
+});
+afterAll(() => drop?.());
+
+describe("generateSyntheticGold", () => {
+  it("writes one question per company with a card and an embedding, scoped to its sector", async () => {
+    const gold = await generateSyntheticGold(sql, 10);
+    expect(gold.map((g) => g.relevantIds![0]).sort()).toEqual([1, 2, 3, 6]);
+    for (const g of gold) {
+      expect(g.source).toBe("synthetic");
+      expect(g.scope.sectorId).toBe(g.relevantIds![0] === 6 ? "fintech" : "healthcare");
+    }
+    expect(await generateSyntheticGold(sql, 2)).toHaveLength(2);
+  });
+});
+
+describe("runEval", () => {
+  it("retrieval-only: finds each synthetic company first and never calls the answer model", async () => {
+    const results = await runEval(sql, await generateSyntheticGold(sql, 10), { retrievalOnly: true });
+    expect(results.every((r) => r.citedIds === undefined)).toBe(true);
+    const s = summarize(results);
+    expect(s.recall).toEqual({ mean: 1, n: 4 });
+    expect(s.rr).toEqual({ mean: 1, n: 4 });
+    expect(s.hit10).toEqual({ mean: 1, n: 4 });
+    expect(s.skippedPerQuestion.mean).toBe(0.75); // company 5, for the 3 healthcare questions
+  });
+
+  it("scores citations, abstention and web routing from the answers", async () => {
+    const scope = { sectorId: "healthcare" };
+    const gold: GoldItem[] = [
+      { question: "clinics [ids:1,2]", scope, relevantIds: [1, 3], expectWeb: false, source: "manual" },
+      { question: "nothing fits [ids:]", scope, expectEmpty: true, source: "manual" },
+      { question: "latest funding [web] [ids:1]", scope, expectWeb: true, expectEmpty: true, source: "manual" },
+      { question: "[fail]", scope, source: "manual" },
+    ];
+    const [cites, empty, web, failed] = await runEval(sql, gold);
+    expect(cites).toMatchObject({ citedIds: [1, 2], citationRecall: 0.5, citationPrecision: 0.5, uncitedMentions: [], webCorrect: 1 });
+    expect(empty).toMatchObject({ citedIds: [], abstainedCorrectly: 1 });
+    expect(web).toMatchObject({ webCorrect: 1, abstainedCorrectly: 0 });
+    expect(failed.error).toContain("fake model failure");
+    expect(summarize([cites, empty, web, failed]).errors).toEqual({ mean: 0.25, n: 4 });
+  });
+
+  it("doesn't score precision for synthetic items, whose labels are partial", async () => {
+    const [r] = await runEval(sql, [{ question: "x [ids:1,2]", scope: { sectorId: "healthcare" }, relevantIds: [1], source: "synthetic" }]);
+    expect(r.citationRecall).toBe(1);
+    expect(r.citationPrecision).toBeUndefined();
+  });
+});
