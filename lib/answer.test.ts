@@ -56,6 +56,13 @@ describe("instructions", () => {
     expect(s).toMatch(/Answer the user's question/);
   });
 
+  it("asks for every matching company on list questions, not just a few (#89)", () => {
+    for (const a of ["ask", "explore", "challenge"] as const) {
+      expect(instructionsFor(a)).toMatch(/which companies match \(a list\), cite EVERY listed company that matches/);
+      expect(instructionsFor(a)).toMatch(/being in a related area isn't enough/);
+    }
+  });
+
   it("gives explore and challenge their own task, labelling hypotheticals and refusing scores", () => {
     expect(instructionsFor("explore")).toMatch(/label it 'Hypothetical:'/);
     expect(instructionsFor("explore")).toMatch(/labelled as suggestions/);

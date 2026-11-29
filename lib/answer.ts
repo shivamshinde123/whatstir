@@ -52,6 +52,7 @@ Rules:
 - "Companies discussed earlier in this session" stay available: when the user says "this company", "it" or "them", use the conversation to tell which ones they mean, and cite them.
 - If the question needs facts the listed details and the conversation don't contain (news, funding, founders, customers, pricing, anything recent), answer from what you have and set webQuery to a short web search query (name the company). Otherwise set webQuery to null.
 - Cite every company your answer relies on by putting its id in companyIds. Cite nothing you didn't use.
+- When the question asks which companies match (a list), cite EVERY listed company that matches, not just a few: the user sees all cited companies as cards. A company matches when its listed customer, problem or description fits what the question asks; being in a related area isn't enough. The text can name the clearest examples and say how many others match.
 - In the text, refer to companies by name. Keep it short: a few sentences or a short list.
 - Say "the company says" for claims from a company's own description; label your own inferences as inferences.
 - If the listed companies don't answer the question, say so plainly and return an empty companyIds.

@@ -3,7 +3,8 @@ import { SECTOR_NAMES } from "./sector";
 import { embed } from "./ai";
 import type { Candidate } from "./answer";
 
-export const TOP_K = 40;
+/** 60, not 40: list questions' right companies often rank 40–60 (issue #89; eval list recall 0.81 → 0.91). */
+export const TOP_K = 60;
 export const MAX_SELECTED = 20;
 
 export interface Scope {
