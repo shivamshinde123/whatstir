@@ -24,7 +24,7 @@ Chat.submit(text) → Workspace.ask(text, scope)
           ├─ history = the session's last 40 ok messages (web text appended to assistant turns)
           ├─ earlierIds = the session's grid companies, newest first (≤ 100; none for a selection)
           ├─ insert messages(role=user, scope)
-          ├─ research.research(sql, { scope, question, history, earlierIds })   (shared, no session state)
+          ├─ research.research(sql, { scope, action, question, history, earlierIds })   (shared, no session state)
           │    ├─ retrieval.retrieve(scope, text)
           │    │    ├─ ai.embed([text])                (text-embedding-3-small via OpenRouter)
           │    │    └─ SQL: pgvector top 60 within scope (+ count skipped); theme membership rechecked

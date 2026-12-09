@@ -66,7 +66,9 @@ const RETURNING = "id, role, action, content, scope, company_ids, web, status, c
  * One question → one grounded answer, in a browser session. The research itself is shared
  * (lib/research.ts); this adds the session: its history and grid as context, the saved messages
  * and tiles, retries and web-to-grid matching. The user's message is always saved first, so a
- * failed answer can be retried without retyping. Only ids that were candidates reach the grid.
+ * failed answer can be retried without retyping. research returns only catalogue citations; this
+ * adapter can append catalogue companies the web answer mentions, once webCompanies confirms them
+ * separately (decision 78). Nothing else reaches the grid.
  */
 export async function postMessage(
   sql: Sql,
