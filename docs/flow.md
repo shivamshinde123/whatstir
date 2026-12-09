@@ -18,21 +18,23 @@ Home Select sectors -> two or more sectors -> Research companies, or More analys
 Chat.submit(text) → Workspace.ask(text, scope)
  └─ POST /api/sessions/:id/messages
      ├─ parseMessageInput(body)          → 400 if invalid
-     └─ chat.postMessage(sql, sid, input)
-          ├─ session exists? (404) still active? (409); subcategory in sector? (400)
+     └─ chat.postMessage(sql, sid, input)                       (browser path: session, persistence, grid)
+          ├─ session exists? (404) still active? (409)
+          ├─ research.resolveScope(sector set / theme, input)   → 400 if the group or theme selection is invalid
           ├─ history = the session's last 40 ok messages (web text appended to assistant turns)
           ├─ earlierIds = the session's grid companies, newest first (≤ 100; none for a selection)
           ├─ insert messages(role=user, scope)
-          ├─ retrieval.retrieve(scope, text)
-          │    ├─ ai.embed([text])                (text-embedding-3-small via OpenRouter)
-          │    └─ SQL: pgvector top 60 within scope (+ count skipped)
-          ├─ retrieval.loadCompanies(sector, earlierIds not already matched) → earlier
-          ├─ answer.answer({ candidates, earlier, history, … })   (Structured Outputs: text, companyIds, webQuery);
+          ├─ research.research(sql, { scope, question, history, earlierIds })   (shared, no session state)
+          │    ├─ retrieval.retrieve(scope, text)
+          │    │    ├─ ai.embed([text])                (text-embedding-3-small via OpenRouter)
+          │    │    └─ SQL: pgvector top 60 within scope (+ count skipped); theme membership rechecked
+          │    ├─ retrieval.loadCompanies(sector, earlierIds not already matched) → earlier
+          │    ├─ answer.answer({ candidates, earlier, history, … })   (Structured Outputs: text, companyIds, webQuery);
           │    │                                                    skipped only if candidates AND earlier are empty
-          │    └─ on error: insert assistant(status=error) → 502 retryable
-          ├─ answer.filterIds(ids, earlier + candidates)
-          ├─ if webQuery and WEB_SEARCH isn't off: ai.searchWeb(webQuery, text, cited names)
-          │    (OpenRouter web plugin) → web = { query, text, sources }; on error web = { …, failed: true }
+          │    ├─ answer.filterIds(ids, earlier + candidates)
+          │    └─ if webQuery and WEB_SEARCH isn't off: ai.searchWeb(webQuery, text, cited names)
+          │         (OpenRouter web plugin) → web = { query, text, sources }; on error web = { …, failed: true }
+          ├─ on a retrieval or model error: insert assistant(status=error) → 502 retryable
           ├─ if web.text: webCompanies(sector, web.text): name prefilter → writing-model confirmation
           │    → web.companyIds (new ones only) appended to companyIds (decision 78)
           ├─ insert messages(role=assistant, company_ids, web)
@@ -143,3 +145,8 @@ This supersedes the heatmap-first presentation above. /themes/trends loads the e
 ## Sector selection disclosure, issue #82
 
 Select sectors enters selection mode; map/list choices update one shared sector set. Before two choices, show count and guidance. With two or more, Research companies opens the combined workspace with the chosen batch. More analyses reveals Compare sectors (two to four sectors, all batches) and View theme trends (selected sectors and batch). Cancel clears the selection and returns focus to the entry button. No API contract, data processing or calculation changes.
+
+
+## Shared research pipeline, issue #102
+
+`lib/research.ts` is the grounded research pipeline without HTTP or browser sessions: `resolveScope(sql, { sectorIds, themeId?, themeName? }, { subcategoryId, batch, selectedCompanyIds })` validates and names the scope, then `research(sql, { scope, action, question, history?, earlierIds?, web? }, deps?)` retrieves, answers, filters citations and optionally searches the web. It returns `{ text, companyIds, companies, web, skipped }` and writes nothing. Retrieval and model errors throw; a web-search error keeps the catalogue answer with `web.failed`. `chat.postMessage` is its browser caller and the only one today; it owns sessions, messages, tiles, retries and web-to-grid matching.
