@@ -19,12 +19,19 @@ export interface ResearchTarget {
   themeName?: string | null;
 }
 
-/** The narrowing a question asks for within its target. */
+/**
+ * The narrowing a question asks for within its target. resolveScope checks the sectors, the group
+ * when there's no explicit selection, and theme membership of selected ids. It doesn't check the
+ * batch: the browser's parseMessageInput checks its format, and retrieval applies the filter.
+ */
 export interface ScopeInput {
   subcategoryId: number | null;
-  /** A YC batch ("Fall 2026"). Ignored for an explicit selection. */
+  /** A YC batch ("Fall 2026"), applied by retrieval. Ignored for an explicit selection. */
   batch: string | null;
-  /** When non-empty, the scope is exactly these companies. */
+  /**
+   * When non-empty, only these companies are candidates. Batch and earlier-company carry-over are
+   * ignored, but each id must still match the sector set, the theme and any group given.
+   */
   selectedCompanyIds: number[];
 }
 
