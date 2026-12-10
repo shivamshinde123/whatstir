@@ -51,7 +51,8 @@ SectorComparisonView presents responsive per-sector columns, batch-year bars on 
 | `refresh.ts` | `run({ trigger, sql?, fetchImpl?, retryDelaysMs? })` → `RunSummary`. Runs the pipeline: claim the run slot, fetch with retries, map (`mapRecord`), diff by `hashRow`, apply in one transaction, record. Enrichment is added in #4. |
 | `sector.ts` | `SECTOR_IDS`, `slugify`, and `industryToSector(industry)` → `{ sectorId, reason }`. A pure function, unit tested. |
 | `session.ts` | `getOrCreateSession` (safe when requests race), `resetSession`, `appendTiles` (locks the session, appends only new companies), `listTiles`. |
-| `chat.ts` | `parseMessageInput`, and `postMessage(sql, sessionId, input, deps?)`: the whole question-to-answer-to-tiles flow. |
+| `chat.ts` | `parseMessageInput`, and `postMessage(sql, sessionId, input, deps?)`: the browser's question-to-answer-to-tiles flow (session checks, history and grid context, saved messages and tiles, retries, web-to-grid matching) around `research`. |
+| `research.ts` | `resolveScope(sql, target, input)` and `research(sql, request, deps?)`: the shared, session-free pipeline (scope, retrieval, answer, citation filter, optional web search). Writes nothing. Issue #102. |
 | `answer.ts` | `instructionsFor(action)`, `buildAnswerInput`, `filterIds`, and `answer()` (`gpt-6.1-sol`, Structured Outputs, scriptable fake). |
 | `web-companies.ts` | `namesInText(text, companies)` (whole-word, case-insensitive name prefilter, longest first, capped at 40) and `webCompanies(sql, sector, text)` (a writing-model confirmation; returns ids in the order the text first mentions them). Decision 78. |
 | `retrieval.ts` | `retrieve(sql, scope, question)` → `{ candidates (top 60), skipped, years }`, scoped by sector, subcategory or selected ids. `loadCompanies(sql, sector, ids)` → those companies in order, if in the sector and still in the source (the session's earlier companies). |

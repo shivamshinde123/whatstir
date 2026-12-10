@@ -190,7 +190,7 @@ These are fixed templates, three per action, with `{scope}` filled in (decision 
 
 **Selection:** up to 20 picked companies, in the user's order, with no vector search.
 
-### Chat — [lib/chat.ts](../lib/chat.ts), [lib/answer.ts](../lib/answer.ts)
+### Chat — [lib/chat.ts](../lib/chat.ts), [lib/research.ts](../lib/research.ts), [lib/answer.ts](../lib/answer.ts)
 - History: the last 40 messages. Earlier context: the 100 most recent grid tiles (decision 76).
 - Limits: a question is at most 2,000 characters and a batch name at most 40.
 - **Citation filter (`filterIds`):** only ids the model was shown survive, each once, in the model's order. Theme sessions recheck theme membership.

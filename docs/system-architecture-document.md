@@ -61,3 +61,7 @@ Theme workspace membership is enforced by company_themes joins in server queries
 ## Batch trends, issue #70
 
 Trends are read-only derived views over companies and stored theme memberships. No migration, generation job or AI call is needed. The existing password gate covers the new page and API.
+
+## Shared research pipeline, issue #102
+
+Ask-a-question research is split into a transport-independent core and the browser path. `lib/research.ts` resolves the scope, runs bounded vector retrieval, carries any earlier companies the caller supplies, asks the answer model, keeps only retrieved citations and optionally runs the web search. Its SQL and AI functions are injected (`sql`, plus optional `answer`, `retrieve` and `searchWeb`), and it reads or writes no sessions, messages or tiles. `lib/chat.ts` keeps everything browser-specific: session validation, history and grid loading, persistence, the retryable 502, and matching web text back to grid companies. This prepares a later, operator-enabled endpoint on self-hosted instances; it adds no route, dependency, migration or configuration.
